@@ -1,0 +1,14 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "SAMUEL0001.com.samuel.app",
+          "SAMUEL0001.com.samuel.app.preview",
+          "SAMUEL0001.com.samuel.app.dev"
+        ],
+        "components": [{ "/": "/threads/*" }]
+      }
+    ]
+  }
+}

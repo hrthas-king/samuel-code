@@ -3,14 +3,14 @@
   <id>com.samuel.app</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Samuel</name>
+  <name>Samuel Code</name>
   <summary>Desktop GUI for coding agents</summary>
   <developer id="com.samuel">
-    <name>Samuel</name>
+    <name>Samuel Code</name>
   </developer>
   <description>
     <p>
-      Samuel is an open-source desktop app for coding agents. Work with your
+      Samuel Code is an open-source desktop app for coding agents. Work with your
       existing agent subscriptions, review code changes, and run commands in
       your projects.
     </p>

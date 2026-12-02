@@ -27,7 +27,7 @@
     <path d="M 90 42 L 77 42 C 75.5 37.5 70.5 35.5 64 35.5 C 55 35.5 49.5 39 49.5 44.5 C 49.5 50.5 55.5 53.5 66.5 56 C 82 59.5 92.5 66.5 92.5 81.5 C 92.5 96 81 104 64 104 C 49.5 104 39.5 98 38 86 L 51 86 C 52.5 90.5 57.5 92.5 64 92.5 C 73 92.5 78.5 89 78.5 83.5 C 78.5 77.5 72.5 74.5 61.5 72 C 46 68.5 35.5 61.5 35.5 46.5 C 35.5 32 47 24 64 24 C 78.5 24 88.5 30 90 42 Z"/>
   </svg>
   <text x="608" y="38" fill="#C3C8E5" font-family="Helvetica" font-size="9" font-weight="400" text-anchor="end">NIGHTLY</text>
-  <text x="320" y="104" fill="#edf0ff" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag Samuel into Applications.</text>
+  <text x="320" y="104" fill="#edf0ff" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag Samuel Code into Applications.</text>
   <path d="M270 204Q320 179 370 204M358 190L370 204L351 209" stroke="#ECEDFF" stroke-width="2.2" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="320" y="367" fill="#D0CFE6" font-family="Helvetica" font-size="12" font-weight="400" text-anchor="middle">Once copied, open it from Applications.</text>
 </svg>

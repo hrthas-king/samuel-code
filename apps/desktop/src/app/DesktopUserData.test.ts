@@ -7,7 +7,7 @@ import * as PlatformError from "effect/PlatformError";
 
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect.each(["samuel", "Samuel (Alpha)"])(
+it.effect.each(["samuel", "Samuel Code (Alpha)"])(
   "preserves Windows credential keys from %s without copying browser databases",
   (sourceName) =>
     Effect.gen(function* () {
@@ -17,7 +17,7 @@ it.effect.each(["samuel", "Samuel (Alpha)"])(
       const source = path.join(directory, sourceName);
       const destination = path.join(directory, "samuel-v2");
       const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
-      yield* fs.makeDirectory(path.join(directory, "Samuel (Alpha)"), { recursive: true });
+      yield* fs.makeDirectory(path.join(directory, "Samuel Code (Alpha)"), { recursive: true });
       yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
       yield* fs.writeFileString(path.join(source, "Local State"), state);
       yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");

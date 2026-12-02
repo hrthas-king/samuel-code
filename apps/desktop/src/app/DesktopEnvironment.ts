@@ -86,7 +86,7 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@samuel/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME = "Samuel";
+const APP_BASE_NAME = "Samuel Code";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;

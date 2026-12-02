@@ -5694,7 +5694,7 @@
   "5d4dcc8a1fbee6bf": "Preview",
   "11d80d67a8861a8c": "Beta",
   "72204cfcf2944f48": "Mobile control surface for your live coding environments",
-  "2b19083b17784dda": "Samuel, Threads",
+  "06e1d02859ce05b7": "Samuel Code, Threads",
   "fef8fba3d31d6e90": ["Retry uploading ", ["name"]],
   "c487d01b5d9e8bf4": ["Uploading ", ["name"], ", ", ["percent"], "%"],
   "6958c12e7c5bf16f": "Retry",
@@ -7271,6 +7271,7 @@
       }
     ]
   ],
+  "2b19083b17784dda": "Samuel, Threads",
   "8b479a8cc85ec5d8": "Search threads",
   "265b5694c307f960": "Searching thread messages…",
   "0a92a01bc45dbf9e": ["Looking for \"", ["query"], "\" in messages."],

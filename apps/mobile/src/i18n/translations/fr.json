@@ -5827,7 +5827,7 @@
   "5d4dcc8a1fbee6bf": "Preview",
   "11d80d67a8861a8c": "Bêta",
   "72204cfcf2944f48": "Surface de contrôle mobile pour vos environnements de développement actifs",
-  "2b19083b17784dda": "Samuel, Conversations",
+  "06e1d02859ce05b7": "Samuel Code, Threads",
   "fef8fba3d31d6e90": ["Relancer l’envoi de ", ["name"]],
   "c487d01b5d9e8bf4": ["Envoi de ", ["name"], ", ", ["percent"], " %"],
   "6958c12e7c5bf16f": "Réessayer",
@@ -7463,6 +7463,7 @@
       }
     ]
   ],
+  "2b19083b17784dda": "Samuel, Conversations",
   "8b479a8cc85ec5d8": "Rechercher des fils",
   "265b5694c307f960": "Recherche dans les messages des fils…",
   "0a92a01bc45dbf9e": ["Recherche de « ", ["query"], " » dans les messages."],

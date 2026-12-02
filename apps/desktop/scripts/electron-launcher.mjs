@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_DISPLAY_NAME = isDevelopment ? "Samuel (Dev)" : "Samuel";
+const APP_DISPLAY_NAME = isDevelopment ? "Samuel Code (Dev)" : "Samuel Code";
 const APP_BUNDLE_ID = isDevelopment
   ? `com.samuel.app.dev.${devBundleIdSuffix || "local"}`
   : "com.samuel.app";

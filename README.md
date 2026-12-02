@@ -1,6 +1,6 @@
-# Samuel
+# Samuel Code
 
-Personal multi-agent coding workspace and control plane (Web, Desktop, CLI, and Mobile), derived from the MIT-licensed T3 Code source code and rebranded for private personal use.
+Personal multi-agent coding workspace and control plane (Samuel Code Web, Desktop, CLI, and Mobile), derived from the MIT-licensed T3 Code source code and rebranded for private personal use.
 
 ## Quick Start
 

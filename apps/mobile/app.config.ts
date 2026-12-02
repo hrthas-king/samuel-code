@@ -79,7 +79,7 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "Samuel Dev",
+    appName: "Samuel Code Dev",
     scheme: "samuel-dev",
     iosBundleIdentifier: "com.samuel.app.dev",
     androidPackage: "com.samuel.app.dev",
@@ -87,7 +87,7 @@ const VARIANT_CONFIG = {
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "Samuel Preview",
+    appName: "Samuel Code Preview",
     scheme: "samuel-preview",
     iosBundleIdentifier: "com.samuel.app.preview",
     androidPackage: "com.samuel.app.preview",
@@ -95,7 +95,7 @@ const VARIANT_CONFIG = {
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "Samuel",
+    appName: "Samuel Code",
     scheme: "samuel",
     iosBundleIdentifier: "com.samuel.app",
     androidPackage: "com.samuel.app",

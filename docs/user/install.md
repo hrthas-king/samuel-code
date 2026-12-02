@@ -52,16 +52,16 @@ Download from [GitHub Releases](https://github.com/samuel-local/samuel/releases)
 | ----------------------- | --------------------------------------------------------------- |
 | macOS                   | `brew install --cask samuel`                                    |
 | Windows                 | `winget install Samuel.Samuel` or `scoop install extras/samuel` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                              |
+| Debian / Ubuntu         | `sudo apt install ./Samuel-Code-*.deb`                          |
 | Arch Linux              | `yay -S samuel-bin` (or `yay -S samuel-nightly-bin`)            |
 | Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#samuel`    |
 
-- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
+- **Linux AppImage**: `chmod +x ./Samuel-Code-*.AppImage && ./Samuel-Code-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
 - **NixOS / Home Manager**: Add `pkgs.samuel` to `environment.systemPackages` or `home.packages` (`samuel-desktop` launches the app; `samuel` is included). Update via Nix rather than the in-app updater.
 
 ### The `samuel` command
 
-The desktop app bundles `samuel` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+The desktop app bundles `samuel` and sets it up on first launch (manage anytime under **Settings → About → samuel command**). Use **Add to PATH** if needed, then open a new terminal.
 
 - **Open a folder in the running desktop app**: Run `samuel app` (or `samuel app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
 

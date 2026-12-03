@@ -258,6 +258,23 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
+  [WS_METHODS.botsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.botsGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.botMemoryList]: AuthOrchestrationReadScope,
+  [WS_METHODS.botSkillList]: AuthOrchestrationReadScope,
+  [WS_METHODS.botGroupListRooms]: AuthOrchestrationReadScope,
+  [WS_METHODS.botGroupListMessages]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmListRuns]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmGetRun]: AuthOrchestrationReadScope,
+  [WS_METHODS.graphWorkflowsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.graphWorkflowsListRuns]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmRoutinesList]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmRoutinesListTriggers]: AuthOrchestrationReadScope,
+  [WS_METHODS.remoteSwarmListNodes]: AuthOrchestrationReadScope,
+  [WS_METHODS.remoteSwarmListDispatches]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmEvalsListDatasets]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmEvalsListRuns]: AuthOrchestrationReadScope,
+  [WS_METHODS.swarmProposalsList]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope {

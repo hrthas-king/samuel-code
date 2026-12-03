@@ -114,6 +114,7 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as SwarmService from "../swarm/SwarmService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -3122,6 +3123,32 @@ const make = Effect.gen(function* () {
         };
       }
       const parentNodeId = parentRun.rootNodeId;
+      // Enforce Swarm governance when a thread belonging to an active Swarm run delegates dynamically.
+      const swarmOpt = yield* Effect.serviceOption(SwarmService.SwarmService);
+      if (Option.isSome(swarmOpt) && !isRetryOfAcceptedDelegation) {
+        const activeSwarm = yield* swarmOpt.value
+          .findRunByThreadId(scope.thread.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (activeSwarm !== null) {
+          if (
+            activeSwarm.status === "CANCELLING" ||
+            activeSwarm.status === "CANCELLED" ||
+            activeSwarm.status === "COMPLETED" ||
+            activeSwarm.status === "FAILED"
+          ) {
+            return yield* failure(
+              "invalid_request",
+              `Swarm run '${activeSwarm.swarmRunId}' is '${activeSwarm.status}'; new delegations are blocked.`,
+            );
+          }
+          if (activeSwarm.tasks.length >= activeSwarm.limits.maxTasks) {
+            return yield* failure(
+              "invalid_request",
+              `Swarm run '${activeSwarm.swarmRunId}' reached maxTasks (${activeSwarm.limits.maxTasks}).`,
+            );
+          }
+        }
+      }
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
@@ -3186,6 +3213,29 @@ const make = Effect.gen(function* () {
               threadId: childThreadId,
               runId: childRunEvent.event.payload.id,
             });
+          }
+          if (Option.isSome(swarmOpt)) {
+            const matchedProvider = providers.find(
+              (provider) => provider.instanceId === target.modelSelection.instanceId,
+            );
+            yield* swarmOpt.value
+              .recordExternalDelegation({
+                parentThreadId: scope.thread.threadId,
+                title: title ?? firstLineTitle(input.task) ?? "Delegated Swarm Task",
+                prompt: input.task,
+                providerInstanceId: target.modelSelection.instanceId,
+                driverKind: matchedProvider?.driver ?? (target.modelSelection.instanceId as never),
+                model: target.modelSelection.model,
+                isolation: input.isolation ?? "shared",
+                delegatedTaskId: taskId,
+                childThreadId,
+                childRunId:
+                  childRunEvent?.event.type === "run.created"
+                    ? childRunEvent.event.payload.id
+                    : null,
+                clientRequestId: input.clientRequestId,
+              })
+              .pipe(Effect.ignore);
           }
           return yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)

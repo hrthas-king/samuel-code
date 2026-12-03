@@ -6397,6 +6397,8 @@
   "6e63446be265174c": "Öppna ärenden",
   "0fa529c9c1b96f07": "Använd Samuel i en annan app (MCP)",
   "c4a57796810f295b": "Öppna arbetsflöden",
+  "b965d3764623339a": "Open bots",
+  "8f189594b7042909": "Open swarm",
   "cb786d50180baabf": "Öppna användning",
   "43bf8f748f083289": "Fokusera nästa område i arbetsytan",
   "b67bb846c01caafa": "Fokusera föregående område i arbetsytan",
@@ -9134,6 +9136,7 @@
   "5ccdfad88d67abce": "Trådens sökväg",
   "e250dd3ecc9f364a": ["Öppna överordnad tråd: ", ["title"]],
   "8db02b98d4297404": ["Trådåtgärder för ", ["title"]],
+  "85cb79e32f7e448c": "Open Swarm board for this thread",
   "6776c8c65bce6d94": [
     "Ny tråd i ",
     {
@@ -9149,6 +9152,7 @@
     },
     " via en länkad miljö."
   ],
+  "1435ad11b1e8a56b": "Swarm",
   "01b498bc46bc79d1": ["Förhandsvisa ", ["name"]],
   "8efcc803cb1c777c": "Förhandsvisa bild",
   "83d23a73a0803165": "Ljudet är inte tillgängligt",
@@ -17025,6 +17029,13 @@
   "eaa192350a5a77de": "Snabb utcheckning av worktree",
   "c883c4e2a030429c": "De valda datorerna använder olika lägen för återkoppling från agenter.",
   "81db114dcfa23e26": "Återkoppling från agenter",
+  "8aab43a0739419e4": "Swarm Team Defaults",
+  "88ee10cc96f1fd86": "Max concurrent workers",
+  "c6485c105a7741c6": "Default parallel worker cap frozen into new Swarm runs (default 2).",
+  "361a963d7074d7b7": "Max tasks per Swarm run",
+  "9e28043095a06ed8": "Upper bound including dynamically delegated follow-up tasks (default 12).",
+  "68e07ec07a89eacf": "Max automatic retries",
+  "ce09a781d196552e": "Automatic fix retries after review failure before escalating to HUMAN_REVIEW (default 2).",
   "6a879368aa57c2a2": [
     "Share a live thread with a guest who sends messages you approve. Sign in and link this machine via Samuel Connect in",
     " ",
@@ -20721,6 +20732,8 @@
   "c4828c33d09ed09c": "Gå framåt",
   "c579a57093e509e2": "Samuel Code home",
   "b1b6544a2908aef6": "Ärenden",
+  "03027d58fe8e299a": "Bots",
+  "879e4616c9c496c7": "Swarm",
   "883cb1fd1467ce6f": "Användning",
   "aba2fe3ecdb4e1ed": [
     [
@@ -21291,6 +21304,564 @@
     " igen med uppdateringsknappen."
   ],
   "9e415f0ae5ad30e1": "Leverantörsuppdateringen avbröts",
+  "22e18a62399d020f": "Coordinator",
+  "b725d5af5e6ac805": "Worker",
+  "638f736034fd91fa": "Reviewer",
+  "36affe4c14bb9f6c": "Researcher",
+  "807a1252a52dae78": "Specialist",
+  "b0af3259a0ad24b2": "Bot private",
+  "94ade7ce2b270bf7": "Project shared",
+  "f06a8551f65cefa8": "User global",
+  "0325345a208bc875": "Active",
+  "1421f06cb8e66d9f": ["Updated Bot ", ["name"], " (binding v", ["version"], ")."],
+  "cc851d3662038afd": ["Created Bot ", ["name"], "."],
+  "e1bb75c63bea6481": "Failed to save Bot.",
+  "5b165f4f0008c580": ["Disabled Bot ", ["name"], "; historical task records preserved."],
+  "3b9e534947b3da91": ["Reactivated Bot ", ["name"], "."],
+  "be9cde570978abf8": ["Saved memory \"", ["title"], "\" (v", ["version"], ")."],
+  "d721b0e273f7a47f": ["Saved skill \"", ["name"], "\" (v", ["version"], ")."],
+  "5a4e78bc90b49da0": "e.g. Codex Planner or OpenCode Builder",
+  "f3af0c5029b7f123": "unknown",
+  "1851a8012f35b994": "Persistent responsibilities and guardrails...",
+  "92e35828a2ab3028": "Why the binding or instructions changed",
+  "c2c5f08db72d615a": "read-only",
+  "bafe7f409ac815ca": "Memory title",
+  "cf1e01ceb72d6ef0": "Source (e.g. review-evid-1, manual)",
+  "aa454616c7320a94": "Knowledge content (secrets are redacted automatically)...",
+  "85ecc36e1945c26d": "Skill name (e.g. dfmea-review)",
+  "911e6ba55a532b45": "Skill playbook instructions...",
+  "01bd63ff4f324cb5": "Room name",
+  "abe1296e9653de20": "Default 3",
+  "85d651f0bea5132d": "Message Bots with @BotName...",
+  "b6363a52eb8619d8": "Bots",
+  "ba43dff66d5e4105": "Open Swarm",
+  "0250954ac32cdf41": "Identities",
+  "b0d5e59ebf8884d6": "Memory & Skills",
+  "c494bcd460b2e285": "Group Chat",
+  "69040fc5010e767b": "Edit or Rebind Bot",
+  "6dfcfbda9a0e2231": "Create Persistent Bot",
+  "2769ade1e5eccf30": "New",
+  "882899ce03a4baa3": "Role",
+  "e91142083b8beeb8": "Provider Instance",
+  "cb66fdd0f0af53bc": "Allowed Writable Paths (comma-separated, blank for read-only)",
+  "d4b3fe97dd0501a8": "Instructions",
+  "dbfc96ab4ec4bf3c": "Binding Change Note",
+  "bd4fe26bdc292676": "Save New Binding Version",
+  "8ba121c2c5b79207": "Create Bot",
+  "4acd4c7544a54592": [
+    "Registered Bots (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "709687eba8003f52": "No persistent Bots yet. Create a Coordinator (e.g. Codex), Worker (e.g. OpenCode), and independent Reviewer to run cross-Harness Swarms.",
+  "4e8cc74f2adbd717": "Edit / Rebind",
+  "df0b13d74a5eae90": "Enable",
+  "044bfd225a9050e2": [
+    "ID:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "ebb1fc33076400e9": [
+    "Harness:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "/",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "ea521a8d42e9a5e9": [
+    "Model:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "0990da626c08689b": [
+    "Writable:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "5c1f9181f1770267": "Binding History:",
+  "0b9cbf5fc540bee2": "Scoped Knowledge & Memory",
+  "88f9880b671bf79e": "Save Memory Entry",
+  "1a0a7393b3d126e1": [
+    "Source: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a7b5e9d09579bbb2": "Versioned Bot Skills",
+  "f6135eb0209547a5": "Save Skill",
+  "e68aea36f651e9df": "Group Rooms",
+  "960758705b4a19d4": "Max bot wakes per turn",
+  "a7069a7f4eaa18e4": "Create Room",
+  "0ae2658b117dffe3": "Discussion & Authorized Escalation",
+  "c087ae142a07dd56": "Writes require Swarm escalation",
+  "315735310d84773c": "Post a message mentioning @BotName to coordinate.",
+  "55d76008e3ff541a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " (wake",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ")"
+  ],
+  "74c93d7fd66b8d88": "Authorize & Escalate to Swarm",
+  "5d91deb6e6c5cb88": "Ready",
+  "9db30902441e85e6": "Reviewing",
+  "6deb22ebaa03dd0c": "Retrying",
+  "d0b31038785a0846": "Cancelling",
+  "389f046f2fb7ed86": "Human Review",
+  "bf43a15bb9d311ae": "Recovery Required",
+  "b18e3e588eda37c4": "Approved",
+  "2658694e4e3791d5": "Rejected",
+  "49747a9c588f1f98": "Waiting Approval",
+  "b700919b0b439148": "Online",
+  "9cf4d5aa7762b02f": "Revoked",
+  "4b2dd6c4829667e5": "Evaluated",
+  "e6028849d3e07e0f": "Rolled Back",
+  "c88e416e195a76ea": "Research",
+  "d78c25db3cb329d1": "Implement",
+  "3b599db736884bc5": "Verify",
+  "80eea8bf570080ab": "Review",
+  "3fc6b9c6e30c7af2": "Follow-up",
+  "2863651d37565a19": "Shared workspace",
+  "088bf77c9a780e34": ["Created Swarm run ", ["id"], "."],
+  "bc4fabd484139d3d": "Failed to create Swarm run.",
+  "05d909726bed8b19": ["Added and dispatched task \"", ["title"], "\"."],
+  "08da902ded091779": "Task rejected by Swarm governance.",
+  "5e6e812f7394274f": ["Authorized handoff for ", ["title"], " (", ["count"], " tasks)."],
+  "73326f4630be4d4a": ["Prepared scrubbed cross-Harness handoff (", ["count"], " redactions)."],
+  "b72e8f72cbb9e9b3": "Start",
+  "ed28f8cd667aad1a": "Plan (Codex)",
+  "adf3d0c6ce629aa8": "Approve Write Scope",
+  "fc31014a6c146860": "Bounded Fix Loop",
+  "72fb537dc15ea3b5": "Build and Review",
+  "958b3266afb45674": "Complete",
+  "9d2bd37fbcad696a": ["Saved Graph Workflow \"", ["name"], "\" v", ["version"], "."],
+  "98abc4a8c8c70ce8": ["Routine trigger status: ", ["status"]],
+  "a68f8d726f490ae8": "Goal (e.g. Fix calculateReturnRate without modifying frozen tests)",
+  "af8ec51573ae8416": "Writable paths (e.g. src)",
+  "3053e6ae460ac219": "Frozen test files (e.g. test/returnRate.test.mjs)",
+  "6f7735490f7c443d": "Fixed test command (e.g. node --test test/returnRate.test.mjs)",
+  "d9a0542ad04b6d7a": "unassigned",
+  "33f26ea7b031bbfb": "none",
+  "8c6b6554b00ce27d": "default",
+  "8b050c111e864441": "Task title",
+  "a03e374026745d54": "Task prompt...",
+  "3c15373298072f90": "Workflow name",
+  "349fb135ea44dde7": "Routine name",
+  "9d175ec7a2853e91": "Goal template",
+  "92cac16fe1d501cd": "Node label",
+  "bcfd23958993d711": "Swarm Runs",
+  "4fb0d1edf5af31b3": "Graph Workflows",
+  "06acd5c3fbc29b5a": "Routines",
+  "79b6dacacc5cae10": "Remote Workers",
+  "c68579d9b6a05098": "Evals & Proposals",
+  "3ece5e10ae630a86": "Start Swarm Run",
+  "1696bb171def619f": "Team Bots (Coordinator / Reviewer):",
+  "74304319c9112557": "Launch Swarm",
+  "56ca3ec04d63db65": [
+    "Swarm Runs (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "42b74e29cd46604f": "No Swarm runs yet.",
+  "6a080e52a64e34bd": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "/",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " tasks"
+  ],
+  "a2a8232580705f88": "Select a Swarm run or launch a new one to inspect tasks, worktrees, diffs, and independent review evidence.",
+  "24ff6e2760fd26d8": "Sync",
+  "c664411dfce6eae4": "Dispatch Ready",
+  "c87fb4ec93d91612": "Prepare Handoff",
+  "a2ac41f30b936834": "Stop Swarm",
+  "3c19739a0ff0761e": [
+    "Base Commit:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "9a97a03baf2f6b17": [
+    "Limits:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        "workers=",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        " tasks=",
+        {
+          "i": 3,
+          "v": "v"
+        },
+        " retries=",
+        {
+          "i": 4,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "30a9f70f544b1be8": [
+    "Cost:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "f7074f6203761ab6": "Pending Approvals",
+  "0f3717fbb7210ff5": [
+    {
+      "t": "strong",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "on",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    },
+    ": ",
+    {
+      "i": 5,
+      "v": "v"
+    }
+  ],
+  "b8cdfff5c128f754": "Reject",
+  "516024344c5e19b6": [
+    "Task Nodes (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "0f23289a0dc320f3": "Dynamic Agent Task",
+  "6b7d91e89aafa124": "Open Thread",
+  "b72abcef6a3a7317": "Run Independent Review",
+  "7581a4d9dd9faee7": [
+    "Requested:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " ",
+    "· Executed:",
+    " ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
+    }
+  ],
+  "3b3bc9bf586e3d90": [
+    "Isolation:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "6353515d940bc21a": [
+    "Retries:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": [
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "/",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "92bfa4bf3a509b13": "Trigger Reason:",
+  "3b21f3d212b537a5": [
+    "Attempt #",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · Reviewer:",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ")"
+  ],
+  "50c02151c2fa6176": "Open Reviewer Thread",
+  "cc4939e908abb8f5": [
+    "Base: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "cd7cf6d68171f58c": [
+    "Patch SHA-256:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "0d8705f20776f306": [
+    "Cmd: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "3bc5bfdb2342055e": "Add Task Node to Swarm",
+  "d52db2e0f48238dc": "Writable paths",
+  "9211057ca9102de5": "Add & Dispatch",
+  "5daca2071137543d": [
+    "Cross-Harness Handoffs (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "d9cba43ffc34baf2": "No handoff packages yet.",
+  "b32e2cd3bcd2a8d1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " →",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    " ",
+    "redacted)"
+  ],
+  "8cc66402a1c0baa4": "Graph Workflows (DAG · Conditions · Joins · Bounded Loops)",
+  "7e613e354d1ed99d": "Save Blueprint",
+  "fcb54529a7274a79": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nodes · ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " edges · maxLoop ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "4e87e902dffe3485": "Run",
+  "e1cc1bea6f5b7972": "Workflow Runs & Deterministic Replay",
+  "8352a0096878aa1b": [
+    "Steps:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "aad3e2afc4e2a197": "Approve Gate",
+  "8dd9d6a52f3dd876": "Replay",
+  "c01eaf89822f93d0": "Background Swarm Routines (Deduplicated Triggers)",
+  "7efe1df41094c3d8": "Save Routine",
+  "5fd0891d0c61ad6b": "Trigger Idempotency Key:",
+  "e97c4570949e0425": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ") · last key:",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "eee48a76a4db9371": "Trigger",
+  "ce48a5007964864a": "Multi-Device & Remote Swarm Workers",
+  "6f08a9579452615f": "Environment ID",
+  "7bbc914557440614": "Node label",
+  "436df072393582d0": "Allowed writable paths",
+  "382951a106e591f4": "Register Node",
+  "4a4dd07fbc586875": [
+    "Paths: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "ce96fc01807cae19": "Online",
+  "b54ae7696a9df2ab": [
+    "Benchmark Runs (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ") · Datasets (",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ")"
+  ],
+  "c5167f40061569c9": [
+    "Pass ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "%"
+  ],
+  "a26a63d9d623bf5a": [
+    "n=",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " · firstPass=",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "% · median=",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "ms · p95=",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "ms · violations=",
+    {
+      "i": 5,
+      "v": "v"
+    }
+  ],
+  "fe88bea584686a99": "Governed Candidate Proposals (Review & Rollback)",
+  "d79464918c47c0c1": "Approve & Activate",
+  "9dfe7a8bf516ff98": "Rollback",
   "aed147971ae54e39": "Kunde inte kopiera",
   "6f1987ad33d55517": ["Mättnad och ljusstyrka för ", ["label"]],
   "7370efcc114209eb": ["Mättnad för ", ["label"]],

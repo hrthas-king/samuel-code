@@ -49,6 +49,7 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
       </SettingsSection>
+      <SwarmDefaultsSection />
     </SettingsPageContainer>
   );
 }
@@ -449,5 +450,88 @@ function AgentFeedbackRow() {
         </Select>
       }
     />
+  );
+}
+
+function SwarmDefaultsSection() {
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  const defaults = settings.swarmDefaults;
+  return (
+    <SettingsSection id="swarm-defaults" title={gt`Swarm Team Defaults`}>
+      <SettingsRow
+        serverScoped
+        title={gt`Max concurrent workers`}
+        description={gt`Default parallel worker cap frozen into new Swarm runs (default 2).`}
+        control={
+          <NumberField
+            min={1}
+            max={16}
+            value={defaults.maxConcurrentWorkers}
+            onValueChange={(value) => {
+              if (value !== null && Number.isFinite(value)) {
+                updateSettings({
+                  swarmDefaults: {
+                    ...defaults,
+                    maxConcurrentWorkers: Math.max(1, Math.round(value)),
+                  },
+                });
+              }
+            }}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput onKeyDown={commitNumberFieldOnEnter} />
+            </NumberFieldGroup>
+          </NumberField>
+        }
+      />
+      <SettingsRow
+        serverScoped
+        title={gt`Max tasks per Swarm run`}
+        description={gt`Upper bound including dynamically delegated follow-up tasks (default 12).`}
+        control={
+          <NumberField
+            min={1}
+            max={100}
+            value={defaults.maxTasks}
+            onValueChange={(value) => {
+              if (value !== null && Number.isFinite(value)) {
+                updateSettings({
+                  swarmDefaults: { ...defaults, maxTasks: Math.max(1, Math.round(value)) },
+                });
+              }
+            }}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput onKeyDown={commitNumberFieldOnEnter} />
+            </NumberFieldGroup>
+          </NumberField>
+        }
+      />
+      <SettingsRow
+        serverScoped
+        title={gt`Max automatic retries`}
+        description={gt`Automatic fix retries after review failure before escalating to HUMAN_REVIEW (default 2).`}
+        control={
+          <NumberField
+            min={0}
+            max={5}
+            value={defaults.maxAutoRetries}
+            onValueChange={(value) => {
+              if (value !== null && Number.isFinite(value)) {
+                updateSettings({
+                  swarmDefaults: { ...defaults, maxAutoRetries: Math.max(0, Math.round(value)) },
+                });
+              }
+            }}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput onKeyDown={commitNumberFieldOnEnter} />
+            </NumberFieldGroup>
+          </NumberField>
+        }
+      />
+    </SettingsSection>
   );
 }

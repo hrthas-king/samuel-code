@@ -59,6 +59,61 @@ import {
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
+  BotDefinition,
+  BotGroupCreateRoomInput,
+  BotGroupEscalateInput,
+  BotGroupMessage,
+  BotGroupPostMessageInput,
+  BotGroupRoom,
+  BotGroupRoomId,
+  BotId,
+  BotMemoryEntry,
+  BotMemoryQueryInput,
+  BotMemoryUpsertInput,
+  BotSetStatusInput,
+  BotSkillEntry,
+  BotSkillUpsertInput,
+  BotUpsertInput,
+  GraphWorkflowApproveInput,
+  GraphWorkflowDefinition,
+  GraphWorkflowId,
+  GraphWorkflowRun,
+  GraphWorkflowRunInput,
+  GraphWorkflowSaveInput,
+  RemoteSwarmDispatch,
+  RemoteSwarmDispatchInput,
+  RemoteSwarmNode,
+  RemoteSwarmNodeId,
+  RemoteSwarmRegisterNodeInput,
+  SwarmAddTaskInput,
+  SwarmApprovalRequest,
+  SwarmCancelRunInput,
+  SwarmCandidateProposal,
+  SwarmCreateProposalInput,
+  SwarmCreateRunInput,
+  SwarmDecideApprovalInput,
+  SwarmEvalCreateDatasetInput,
+  SwarmEvalDataset,
+  SwarmEvalRecordRunInput,
+  SwarmEvalRun,
+  SwarmHandoffPackage,
+  SwarmPrepareHandoffInput,
+  SwarmRequestApprovalInput,
+  SwarmRequestError,
+  SwarmResolveRecoveryInput,
+  SwarmReviewProposalInput,
+  SwarmReviewTaskInput,
+  SwarmRoutine,
+  SwarmRoutineId,
+  SwarmRoutineSaveInput,
+  SwarmRoutineTriggerInput,
+  SwarmRoutineTriggerRecord,
+  SwarmRunDetail,
+  SwarmRunId,
+  SwarmRunSummary,
+  SwarmTaskNode,
+} from "./botSwarm.ts";
+import {
   ProviderAuthCancelInput,
   ProviderAuthCompleteInput,
   ProviderAuthState,
@@ -768,6 +823,58 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+
+  // Bot & Swarm methods (M2-M3 + v0.3-v1.0)
+  botsList: "bots.list",
+  botsGet: "bots.get",
+  botsUpsert: "bots.upsert",
+  botsSetStatus: "bots.setStatus",
+  botMemoryList: "botMemory.list",
+  botMemoryUpsert: "botMemory.upsert",
+  botSkillList: "botSkill.list",
+  botSkillUpsert: "botSkill.upsert",
+  botGroupListRooms: "botGroup.listRooms",
+  botGroupCreateRoom: "botGroup.createRoom",
+  botGroupListMessages: "botGroup.listMessages",
+  botGroupPostMessage: "botGroup.postMessage",
+  botGroupEscalateToSwarm: "botGroup.escalateToSwarm",
+
+  swarmListRuns: "swarm.listRuns",
+  swarmGetRun: "swarm.getRun",
+  swarmCreateRun: "swarm.createRun",
+  swarmAddTask: "swarm.addTask",
+  swarmDispatchReady: "swarm.dispatchReady",
+  swarmReviewTask: "swarm.reviewTask",
+  swarmCancelRun: "swarm.cancelRun",
+  swarmRequestApproval: "swarm.requestApproval",
+  swarmDecideApproval: "swarm.decideApproval",
+  swarmPrepareHandoff: "swarm.prepareHandoff",
+  swarmResolveRecovery: "swarm.resolveRecovery",
+
+  graphWorkflowsList: "graphWorkflows.list",
+  graphWorkflowsSave: "graphWorkflows.save",
+  graphWorkflowsListRuns: "graphWorkflows.listRuns",
+  graphWorkflowsRun: "graphWorkflows.run",
+  graphWorkflowsApprove: "graphWorkflows.approve",
+
+  swarmRoutinesList: "swarmRoutines.list",
+  swarmRoutinesSave: "swarmRoutines.save",
+  swarmRoutinesTrigger: "swarmRoutines.trigger",
+  swarmRoutinesListTriggers: "swarmRoutines.listTriggers",
+
+  remoteSwarmListNodes: "remoteSwarm.listNodes",
+  remoteSwarmRegisterNode: "remoteSwarm.registerNode",
+  remoteSwarmSetNodeStatus: "remoteSwarm.setNodeStatus",
+  remoteSwarmDispatch: "remoteSwarm.dispatch",
+  remoteSwarmListDispatches: "remoteSwarm.listDispatches",
+
+  swarmEvalsListDatasets: "swarmEvals.listDatasets",
+  swarmEvalsCreateDataset: "swarmEvals.createDataset",
+  swarmEvalsListRuns: "swarmEvals.listRuns",
+  swarmEvalsRecordRun: "swarmEvals.recordRun",
+  swarmProposalsList: "swarmProposals.list",
+  swarmProposalsCreate: "swarmProposals.create",
+  swarmProposalsReview: "swarmProposals.review",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2604,6 +2711,245 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const SwarmRpcError = Schema.Union([SwarmRequestError, EnvironmentAuthorizationError]);
+
+const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
+  payload: Schema.Struct({ includeDisabled: Schema.optional(Schema.Boolean) }),
+  success: Schema.Struct({ bots: Schema.Array(BotDefinition) }),
+  error: SwarmRpcError,
+});
+const WsBotsGetRpc = Rpc.make(WS_METHODS.botsGet, {
+  payload: Schema.Struct({ botId: BotId }),
+  success: BotDefinition,
+  error: SwarmRpcError,
+});
+const WsBotsUpsertRpc = Rpc.make(WS_METHODS.botsUpsert, {
+  payload: BotUpsertInput,
+  success: BotDefinition,
+  error: SwarmRpcError,
+});
+const WsBotsSetStatusRpc = Rpc.make(WS_METHODS.botsSetStatus, {
+  payload: BotSetStatusInput,
+  success: BotDefinition,
+  error: SwarmRpcError,
+});
+const WsBotMemoryListRpc = Rpc.make(WS_METHODS.botMemoryList, {
+  payload: BotMemoryQueryInput,
+  success: Schema.Struct({ entries: Schema.Array(BotMemoryEntry) }),
+  error: SwarmRpcError,
+});
+const WsBotMemoryUpsertRpc = Rpc.make(WS_METHODS.botMemoryUpsert, {
+  payload: BotMemoryUpsertInput,
+  success: BotMemoryEntry,
+  error: SwarmRpcError,
+});
+const WsBotSkillListRpc = Rpc.make(WS_METHODS.botSkillList, {
+  payload: Schema.Struct({ botId: Schema.optional(BotId) }),
+  success: Schema.Struct({ skills: Schema.Array(BotSkillEntry) }),
+  error: SwarmRpcError,
+});
+const WsBotSkillUpsertRpc = Rpc.make(WS_METHODS.botSkillUpsert, {
+  payload: BotSkillUpsertInput,
+  success: BotSkillEntry,
+  error: SwarmRpcError,
+});
+const WsBotGroupListRoomsRpc = Rpc.make(WS_METHODS.botGroupListRooms, {
+  payload: Schema.Struct({ projectId: Schema.optional(ProjectId) }),
+  success: Schema.Struct({ rooms: Schema.Array(BotGroupRoom) }),
+  error: SwarmRpcError,
+});
+const WsBotGroupCreateRoomRpc = Rpc.make(WS_METHODS.botGroupCreateRoom, {
+  payload: BotGroupCreateRoomInput,
+  success: BotGroupRoom,
+  error: SwarmRpcError,
+});
+const WsBotGroupListMessagesRpc = Rpc.make(WS_METHODS.botGroupListMessages, {
+  payload: Schema.Struct({ roomId: BotGroupRoomId }),
+  success: Schema.Struct({ messages: Schema.Array(BotGroupMessage) }),
+  error: SwarmRpcError,
+});
+const WsBotGroupPostMessageRpc = Rpc.make(WS_METHODS.botGroupPostMessage, {
+  payload: BotGroupPostMessageInput,
+  success: BotGroupMessage,
+  error: SwarmRpcError,
+});
+const WsBotGroupEscalateToSwarmRpc = Rpc.make(WS_METHODS.botGroupEscalateToSwarm, {
+  payload: BotGroupEscalateInput,
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+
+const WsSwarmListRunsRpc = Rpc.make(WS_METHODS.swarmListRuns, {
+  payload: Schema.Struct({
+    projectId: Schema.optional(ProjectId),
+    parentThreadId: Schema.optional(ThreadId),
+  }),
+  success: Schema.Struct({ runs: Schema.Array(SwarmRunSummary) }),
+  error: SwarmRpcError,
+});
+const WsSwarmGetRunRpc = Rpc.make(WS_METHODS.swarmGetRun, {
+  payload: Schema.Struct({ swarmRunId: SwarmRunId }),
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+const WsSwarmCreateRunRpc = Rpc.make(WS_METHODS.swarmCreateRun, {
+  payload: SwarmCreateRunInput,
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+const WsSwarmAddTaskRpc = Rpc.make(WS_METHODS.swarmAddTask, {
+  payload: SwarmAddTaskInput,
+  success: SwarmTaskNode,
+  error: SwarmRpcError,
+});
+const WsSwarmDispatchReadyRpc = Rpc.make(WS_METHODS.swarmDispatchReady, {
+  payload: Schema.Struct({ swarmRunId: SwarmRunId }),
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+const WsSwarmReviewTaskRpc = Rpc.make(WS_METHODS.swarmReviewTask, {
+  payload: SwarmReviewTaskInput,
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+const WsSwarmCancelRunRpc = Rpc.make(WS_METHODS.swarmCancelRun, {
+  payload: SwarmCancelRunInput,
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+const WsSwarmRequestApprovalRpc = Rpc.make(WS_METHODS.swarmRequestApproval, {
+  payload: SwarmRequestApprovalInput,
+  success: SwarmApprovalRequest,
+  error: SwarmRpcError,
+});
+const WsSwarmDecideApprovalRpc = Rpc.make(WS_METHODS.swarmDecideApproval, {
+  payload: SwarmDecideApprovalInput,
+  success: SwarmApprovalRequest,
+  error: SwarmRpcError,
+});
+const WsSwarmPrepareHandoffRpc = Rpc.make(WS_METHODS.swarmPrepareHandoff, {
+  payload: SwarmPrepareHandoffInput,
+  success: SwarmHandoffPackage,
+  error: SwarmRpcError,
+});
+const WsSwarmResolveRecoveryRpc = Rpc.make(WS_METHODS.swarmResolveRecovery, {
+  payload: SwarmResolveRecoveryInput,
+  success: SwarmRunDetail,
+  error: SwarmRpcError,
+});
+
+const WsGraphWorkflowsListRpc = Rpc.make(WS_METHODS.graphWorkflowsList, {
+  payload: Schema.Struct({ projectId: Schema.optional(ProjectId) }),
+  success: Schema.Struct({ workflows: Schema.Array(GraphWorkflowDefinition) }),
+  error: SwarmRpcError,
+});
+const WsGraphWorkflowsSaveRpc = Rpc.make(WS_METHODS.graphWorkflowsSave, {
+  payload: GraphWorkflowSaveInput,
+  success: GraphWorkflowDefinition,
+  error: SwarmRpcError,
+});
+const WsGraphWorkflowsListRunsRpc = Rpc.make(WS_METHODS.graphWorkflowsListRuns, {
+  payload: Schema.Struct({ workflowId: Schema.optional(GraphWorkflowId) }),
+  success: Schema.Struct({ runs: Schema.Array(GraphWorkflowRun) }),
+  error: SwarmRpcError,
+});
+const WsGraphWorkflowsRunRpc = Rpc.make(WS_METHODS.graphWorkflowsRun, {
+  payload: GraphWorkflowRunInput,
+  success: GraphWorkflowRun,
+  error: SwarmRpcError,
+});
+const WsGraphWorkflowsApproveRpc = Rpc.make(WS_METHODS.graphWorkflowsApprove, {
+  payload: GraphWorkflowApproveInput,
+  success: GraphWorkflowRun,
+  error: SwarmRpcError,
+});
+
+const WsSwarmRoutinesListRpc = Rpc.make(WS_METHODS.swarmRoutinesList, {
+  payload: Schema.Struct({ projectId: Schema.optional(ProjectId) }),
+  success: Schema.Struct({ routines: Schema.Array(SwarmRoutine) }),
+  error: SwarmRpcError,
+});
+const WsSwarmRoutinesSaveRpc = Rpc.make(WS_METHODS.swarmRoutinesSave, {
+  payload: SwarmRoutineSaveInput,
+  success: SwarmRoutine,
+  error: SwarmRpcError,
+});
+const WsSwarmRoutinesTriggerRpc = Rpc.make(WS_METHODS.swarmRoutinesTrigger, {
+  payload: SwarmRoutineTriggerInput,
+  success: SwarmRoutineTriggerRecord,
+  error: SwarmRpcError,
+});
+const WsSwarmRoutinesListTriggersRpc = Rpc.make(WS_METHODS.swarmRoutinesListTriggers, {
+  payload: Schema.Struct({ routineId: SwarmRoutineId }),
+  success: Schema.Struct({ triggers: Schema.Array(SwarmRoutineTriggerRecord) }),
+  error: SwarmRpcError,
+});
+
+const WsRemoteSwarmListNodesRpc = Rpc.make(WS_METHODS.remoteSwarmListNodes, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ nodes: Schema.Array(RemoteSwarmNode) }),
+  error: SwarmRpcError,
+});
+const WsRemoteSwarmRegisterNodeRpc = Rpc.make(WS_METHODS.remoteSwarmRegisterNode, {
+  payload: RemoteSwarmRegisterNodeInput,
+  success: RemoteSwarmNode,
+  error: SwarmRpcError,
+});
+const WsRemoteSwarmSetNodeStatusRpc = Rpc.make(WS_METHODS.remoteSwarmSetNodeStatus, {
+  payload: Schema.Struct({
+    nodeId: RemoteSwarmNodeId,
+    status: Schema.Literals(["online", "offline", "revoked"]),
+  }),
+  success: RemoteSwarmNode,
+  error: SwarmRpcError,
+});
+const WsRemoteSwarmDispatchRpc = Rpc.make(WS_METHODS.remoteSwarmDispatch, {
+  payload: RemoteSwarmDispatchInput,
+  success: RemoteSwarmDispatch,
+  error: SwarmRpcError,
+});
+const WsRemoteSwarmListDispatchesRpc = Rpc.make(WS_METHODS.remoteSwarmListDispatches, {
+  payload: Schema.Struct({ swarmRunId: Schema.optional(SwarmRunId) }),
+  success: Schema.Struct({ dispatches: Schema.Array(RemoteSwarmDispatch) }),
+  error: SwarmRpcError,
+});
+
+const WsSwarmEvalsListDatasetsRpc = Rpc.make(WS_METHODS.swarmEvalsListDatasets, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ datasets: Schema.Array(SwarmEvalDataset) }),
+  error: SwarmRpcError,
+});
+const WsSwarmEvalsCreateDatasetRpc = Rpc.make(WS_METHODS.swarmEvalsCreateDataset, {
+  payload: SwarmEvalCreateDatasetInput,
+  success: SwarmEvalDataset,
+  error: SwarmRpcError,
+});
+const WsSwarmEvalsListRunsRpc = Rpc.make(WS_METHODS.swarmEvalsListRuns, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ runs: Schema.Array(SwarmEvalRun) }),
+  error: SwarmRpcError,
+});
+const WsSwarmEvalsRecordRunRpc = Rpc.make(WS_METHODS.swarmEvalsRecordRun, {
+  payload: SwarmEvalRecordRunInput,
+  success: SwarmEvalRun,
+  error: SwarmRpcError,
+});
+const WsSwarmProposalsListRpc = Rpc.make(WS_METHODS.swarmProposalsList, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ proposals: Schema.Array(SwarmCandidateProposal) }),
+  error: SwarmRpcError,
+});
+const WsSwarmProposalsCreateRpc = Rpc.make(WS_METHODS.swarmProposalsCreate, {
+  payload: SwarmCreateProposalInput,
+  success: SwarmCandidateProposal,
+  error: SwarmRpcError,
+});
+const WsSwarmProposalsReviewRpc = Rpc.make(WS_METHODS.swarmProposalsReview, {
+  payload: SwarmReviewProposalInput,
+  success: SwarmCandidateProposal,
+  error: SwarmRpcError,
+});
+
 export const WsRpcGroup = RpcGroup.make(
   WsIssuesListRpc,
   WsIssuesDetailRpc,
@@ -2873,4 +3219,49 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsBotsListRpc,
+  WsBotsGetRpc,
+  WsBotsUpsertRpc,
+  WsBotsSetStatusRpc,
+  WsBotMemoryListRpc,
+  WsBotMemoryUpsertRpc,
+  WsBotSkillListRpc,
+  WsBotSkillUpsertRpc,
+  WsBotGroupListRoomsRpc,
+  WsBotGroupCreateRoomRpc,
+  WsBotGroupListMessagesRpc,
+  WsBotGroupPostMessageRpc,
+  WsBotGroupEscalateToSwarmRpc,
+  WsSwarmListRunsRpc,
+  WsSwarmGetRunRpc,
+  WsSwarmCreateRunRpc,
+  WsSwarmAddTaskRpc,
+  WsSwarmDispatchReadyRpc,
+  WsSwarmReviewTaskRpc,
+  WsSwarmCancelRunRpc,
+  WsSwarmRequestApprovalRpc,
+  WsSwarmDecideApprovalRpc,
+  WsSwarmPrepareHandoffRpc,
+  WsSwarmResolveRecoveryRpc,
+  WsGraphWorkflowsListRpc,
+  WsGraphWorkflowsSaveRpc,
+  WsGraphWorkflowsListRunsRpc,
+  WsGraphWorkflowsRunRpc,
+  WsGraphWorkflowsApproveRpc,
+  WsSwarmRoutinesListRpc,
+  WsSwarmRoutinesSaveRpc,
+  WsSwarmRoutinesTriggerRpc,
+  WsSwarmRoutinesListTriggersRpc,
+  WsRemoteSwarmListNodesRpc,
+  WsRemoteSwarmRegisterNodeRpc,
+  WsRemoteSwarmSetNodeStatusRpc,
+  WsRemoteSwarmDispatchRpc,
+  WsRemoteSwarmListDispatchesRpc,
+  WsSwarmEvalsListDatasetsRpc,
+  WsSwarmEvalsCreateDatasetRpc,
+  WsSwarmEvalsListRunsRpc,
+  WsSwarmEvalsRecordRunRpc,
+  WsSwarmProposalsListRpc,
+  WsSwarmProposalsCreateRpc,
+  WsSwarmProposalsReviewRpc,
 ).middleware(RpcScopeAuthorization);

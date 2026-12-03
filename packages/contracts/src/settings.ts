@@ -1,4 +1,5 @@
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
+import { DEFAULT_SWARM_LIMITS, SwarmLimits } from "./botSwarm.ts";
 import {
   AuthOrchestrationOperateScope,
   AuthAccessWriteScope,
@@ -1685,6 +1686,8 @@ export const ServerSettings = Schema.Struct({
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Default team limits applied to new Swarm runs (effective limits are frozen per run). */
+  swarmDefaults: SwarmLimits.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_SWARM_LIMITS))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2084,6 +2087,7 @@ export const ServerSettingsPatch = Schema.Struct({
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  swarmDefaults: Schema.optionalKey(SwarmLimits),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

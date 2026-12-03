@@ -86,6 +86,8 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  BotIcon,
+  NetworkIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -1887,6 +1889,28 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:bots",
+    searchTerms: ["bots", "bot", "identity", "memory", "group", "persona"],
+    title: gt`Open bots`,
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/bots" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
+    value: "action:swarm",
+    searchTerms: ["swarm", "team", "delegate", "codex", "opencode", "review", "routines", "evals"],
+    title: gt`Open swarm`,
+    icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/swarm", search: {} });
+    },
+  });
 
   actionItems.push({
     kind: "action",

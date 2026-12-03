@@ -143,6 +143,10 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
+import * as BotService from "./swarm/BotService.ts";
+import * as SwarmService from "./swarm/SwarmService.ts";
+import * as SwarmExtensionsService from "./swarm/SwarmExtensionsService.ts";
+import * as SwarmRuntime from "./swarm/SwarmRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
@@ -1537,6 +1541,9 @@ export const layerWsRpc = (
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const botService = yield* BotService.BotService;
+      const swarmService = yield* SwarmService.SwarmService;
+      const swarmExtensions = yield* SwarmExtensionsService.SwarmExtensionsService;
       // The service's messages are built from its own attributes, so they are safe to send.
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
@@ -3958,6 +3965,86 @@ export const layerWsRpc = (
               Stream.concat(Stream.make(latest), changes),
             ),
           ),
+        // Bot & Swarm RPC handlers
+        [WS_METHODS.botsList]: (input) =>
+          botService.listBots(input.includeDisabled ?? true).pipe(Effect.map((bots) => ({ bots }))),
+        [WS_METHODS.botsGet]: (input) => botService.getBot(input.botId),
+        [WS_METHODS.botsUpsert]: (input) => botService.upsertBot(input),
+        [WS_METHODS.botsSetStatus]: (input) => botService.setBotStatus(input),
+        [WS_METHODS.botMemoryList]: (input) =>
+          botService.listMemories(input).pipe(Effect.map((entries) => ({ entries }))),
+        [WS_METHODS.botMemoryUpsert]: (input) => botService.upsertMemory(input),
+        [WS_METHODS.botSkillList]: (input) =>
+          botService.listSkills(input.botId).pipe(Effect.map((skills) => ({ skills }))),
+        [WS_METHODS.botSkillUpsert]: (input) => botService.upsertSkill(input),
+        [WS_METHODS.botGroupListRooms]: (input) =>
+          botService.listGroupRooms(input.projectId).pipe(Effect.map((rooms) => ({ rooms }))),
+        [WS_METHODS.botGroupCreateRoom]: (input) => botService.createGroupRoom(input),
+        [WS_METHODS.botGroupListMessages]: (input) =>
+          botService.listGroupMessages(input.roomId).pipe(Effect.map((messages) => ({ messages }))),
+        [WS_METHODS.botGroupPostMessage]: (input) => botService.postGroupMessage(input),
+        [WS_METHODS.botGroupEscalateToSwarm]: (input) =>
+          swarmService.escalateGroupMessageToSwarm(input),
+
+        [WS_METHODS.swarmListRuns]: (input) =>
+          swarmService.listRuns(input).pipe(Effect.map((runs) => ({ runs }))),
+        [WS_METHODS.swarmGetRun]: (input) => swarmService.getRun(input.swarmRunId),
+        [WS_METHODS.swarmCreateRun]: (input) => swarmService.createRun(input),
+        [WS_METHODS.swarmAddTask]: (input) => swarmService.addTask(input),
+        [WS_METHODS.swarmDispatchReady]: (input) =>
+          swarmService.dispatchReadyTasks(input.swarmRunId),
+        [WS_METHODS.swarmReviewTask]: (input) => swarmService.reviewTask(input),
+        [WS_METHODS.swarmCancelRun]: (input) => swarmService.cancelRun(input),
+        [WS_METHODS.swarmRequestApproval]: (input) => swarmService.requestApproval(input),
+        [WS_METHODS.swarmDecideApproval]: (input) => swarmService.decideApproval(input),
+        [WS_METHODS.swarmPrepareHandoff]: (input) => swarmService.prepareHandoff(input),
+        [WS_METHODS.swarmResolveRecovery]: (input) => swarmService.resolveRecovery(input),
+
+        [WS_METHODS.graphWorkflowsList]: (input) =>
+          swarmExtensions
+            .listGraphWorkflows(input.projectId)
+            .pipe(Effect.map((workflows) => ({ workflows }))),
+        [WS_METHODS.graphWorkflowsSave]: (input) => swarmExtensions.saveGraphWorkflow(input),
+        [WS_METHODS.graphWorkflowsListRuns]: (input) =>
+          swarmExtensions
+            .listGraphWorkflowRuns(input.workflowId)
+            .pipe(Effect.map((runs) => ({ runs }))),
+        [WS_METHODS.graphWorkflowsRun]: (input) => swarmExtensions.runGraphWorkflow(input),
+        [WS_METHODS.graphWorkflowsApprove]: (input) =>
+          swarmExtensions.approveGraphWorkflowNode(input),
+
+        [WS_METHODS.swarmRoutinesList]: (input) =>
+          swarmExtensions
+            .listRoutines(input.projectId)
+            .pipe(Effect.map((routines) => ({ routines }))),
+        [WS_METHODS.swarmRoutinesSave]: (input) => swarmExtensions.saveRoutine(input),
+        [WS_METHODS.swarmRoutinesTrigger]: (input) => swarmExtensions.triggerRoutine(input),
+        [WS_METHODS.swarmRoutinesListTriggers]: (input) =>
+          swarmExtensions
+            .listRoutineTriggers(input.routineId)
+            .pipe(Effect.map((triggers) => ({ triggers }))),
+
+        [WS_METHODS.remoteSwarmListNodes]: () =>
+          swarmExtensions.listRemoteNodes().pipe(Effect.map((nodes) => ({ nodes }))),
+        [WS_METHODS.remoteSwarmRegisterNode]: (input) => swarmExtensions.registerRemoteNode(input),
+        [WS_METHODS.remoteSwarmSetNodeStatus]: (input) =>
+          swarmExtensions.setRemoteNodeStatus(input),
+        [WS_METHODS.remoteSwarmDispatch]: (input) => swarmExtensions.dispatchRemoteTask(input),
+        [WS_METHODS.remoteSwarmListDispatches]: (input) =>
+          swarmExtensions
+            .listRemoteDispatches(input.swarmRunId)
+            .pipe(Effect.map((dispatches) => ({ dispatches }))),
+
+        [WS_METHODS.swarmEvalsListDatasets]: () =>
+          swarmExtensions.listEvalDatasets().pipe(Effect.map((datasets) => ({ datasets }))),
+        [WS_METHODS.swarmEvalsCreateDataset]: (input) => swarmExtensions.createEvalDataset(input),
+        [WS_METHODS.swarmEvalsListRuns]: () =>
+          swarmExtensions.listEvalRuns().pipe(Effect.map((runs) => ({ runs }))),
+        [WS_METHODS.swarmEvalsRecordRun]: (input) => swarmExtensions.recordEvalRun(input),
+        [WS_METHODS.swarmProposalsList]: () =>
+          swarmExtensions.listProposals().pipe(Effect.map((proposals) => ({ proposals }))),
+        [WS_METHODS.swarmProposalsCreate]: (input) => swarmExtensions.createProposal(input),
+        [WS_METHODS.swarmProposalsReview]: (input) => swarmExtensions.reviewProposal(input),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
       const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
@@ -3967,7 +4054,7 @@ export const layerWsRpc = (
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
-  );
+  ).pipe(Layer.provide(SwarmRuntime.layer));
 
 // Default socket-level Defect frames end every pending client request.
 export const WS_RPC_SERVER_OPTIONS = {

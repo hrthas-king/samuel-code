@@ -12,7 +12,8 @@ import {
   squashAtomCommandFailure,
 } from "@samuel/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, NetworkIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import {
   memo,
   useEffect,
@@ -407,6 +408,26 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread ? (
+        <SharedTooltipTrigger
+          render={
+            <Link
+              to="/swarm"
+              search={{
+                projectId: activeProject?.id,
+                threadId: activeThreadRef.threadId,
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            />
+          }
+          label={gt`Open Swarm board for this thread`}
+        >
+          <NetworkIcon className="size-3" />
+          <span>
+            <T>Swarm</T>
+          </span>
+        </SharedTooltipTrigger>
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

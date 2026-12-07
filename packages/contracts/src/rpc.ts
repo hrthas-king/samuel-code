@@ -59,6 +59,8 @@ import {
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
+  BotContextSources,
+  BotContextSourcesInput,
   BotDefinition,
   BotGroupCreateRoomInput,
   BotGroupEscalateInput,
@@ -827,6 +829,7 @@ export const WS_METHODS = {
   // Bot & Swarm methods (M2-M3 + v0.3-v1.0)
   botsList: "bots.list",
   botsGet: "bots.get",
+  botContextSources: "bots.contextSources",
   botsUpsert: "bots.upsert",
   botsSetStatus: "bots.setStatus",
   botMemoryList: "botMemory.list",
@@ -2733,6 +2736,11 @@ const WsBotsSetStatusRpc = Rpc.make(WS_METHODS.botsSetStatus, {
   success: BotDefinition,
   error: SwarmRpcError,
 });
+const WsBotContextSourcesRpc = Rpc.make(WS_METHODS.botContextSources, {
+  payload: BotContextSourcesInput,
+  success: BotContextSources,
+  error: SwarmRpcError,
+});
 const WsBotMemoryListRpc = Rpc.make(WS_METHODS.botMemoryList, {
   payload: BotMemoryQueryInput,
   success: Schema.Struct({ entries: Schema.Array(BotMemoryEntry) }),
@@ -3223,6 +3231,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsGetRpc,
   WsBotsUpsertRpc,
   WsBotsSetStatusRpc,
+  WsBotContextSourcesRpc,
   WsBotMemoryListRpc,
   WsBotMemoryUpsertRpc,
   WsBotSkillListRpc,

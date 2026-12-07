@@ -1431,7 +1431,18 @@ export const CloudSpeechCredentials = Schema.Struct({
   openrouter: CloudSpeechCredential,
 });
 
+const ProviderRunCaps = Schema.Record(
+  ProviderInstanceId,
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 })),
+);
+
+export const DEFAULT_PROVIDER_RUN_CAP = 1;
+
 export const ServerSettings = Schema.Struct({
+  strictLocalHarnessMode: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  maxConcurrentRunsPerProvider: ProviderRunCaps.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -1834,6 +1845,7 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
+  "strict-local-harness",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
@@ -1866,6 +1878,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
         this.providerLabel ?? this.providerInstanceId ?? "this",
       );
     }
+    if (this.operation === "strict-local-harness") {
+      return "Strict local Harness mode blocks external quota sources. Change the mode in Settings > Diagnostics to enable one.";
+    }
     const provider =
       this.providerInstanceId === undefined ? "" : ` for provider ${this.providerInstanceId}`;
     const variable =
@@ -1889,6 +1904,8 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  strictLocalHarnessMode: Schema.optionalKey(Schema.Boolean),
+  maxConcurrentRunsPerProvider: Schema.optionalKey(ProviderRunCaps),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
@@ -2115,11 +2132,15 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (key === "strictLocalHarnessMode") {
+      changesProviders = true;
+      changesAccess = true;
+    } else if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
     } else if (
       key === "providers" ||
       key === "providerInstances" ||
+      key === "maxConcurrentRunsPerProvider" ||
       key === "usageLimitSources" ||
       key === "textGenerators" ||
       key === "secretProviders" ||

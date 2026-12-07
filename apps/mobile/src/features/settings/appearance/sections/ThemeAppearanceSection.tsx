@@ -26,6 +26,10 @@ const THEME_NAMES: Readonly<Record<string, string | Msg>> = {
   ocean: msg({ context: "color theme name" })`Ocean`,
   ember: msg({ context: "color theme name" })`Ember`,
   iris: msg({ context: "color theme name" })`Iris`,
+  obsidian: msg({ context: "color theme name" })`Obsidian`,
+  "warm-charcoal": msg({ context: "color theme name" })`Warm Charcoal`,
+  "daylight-crystal": msg({ context: "color theme name" })`Daylight Crystal`,
+  "warm-alabaster": msg({ context: "color theme name" })`Warm Alabaster`,
 };
 
 function themeName(
@@ -131,6 +135,7 @@ const PreviewOrb = memo(function PreviewOrb(props: {
 });
 
 function ThemeCard(props: {
+  readonly appearance?: MobileThemeAppearance | undefined;
   readonly disabled: boolean;
   readonly darkSelected: boolean;
   readonly label: string;
@@ -178,21 +183,23 @@ function ThemeCard(props: {
 
   return (
     <View className="min-w-36 flex-1 basis-[47%] gap-3 rounded-[24px] border border-border bg-grouped-card px-2 py-4">
-      <Pressable
-        accessibilityHint={gt`Sets both light and dark appearances`}
-        accessibilityLabel={gt`${{ theme: props.label }} theme`}
-        accessibilityRole="button"
-        accessibilityState={{
-          disabled: props.disabled,
-          selected: props.lightSelected && props.darkSelected,
-        }}
-        className="absolute inset-0 rounded-[24px] active:bg-subtle"
-        disabled={props.disabled}
-        onPress={props.onSelectBoth}
-      />
+      {props.appearance === undefined ? (
+        <Pressable
+          accessibilityHint={gt`Sets both light and dark appearances`}
+          accessibilityLabel={gt`${{ theme: props.label }} theme`}
+          accessibilityRole="button"
+          accessibilityState={{
+            disabled: props.disabled,
+            selected: props.lightSelected && props.darkSelected,
+          }}
+          className="absolute inset-0 rounded-[24px] active:bg-subtle"
+          disabled={props.disabled}
+          onPress={props.onSelectBoth}
+        />
+      ) : null}
       <View className="flex-row items-center justify-center gap-2 py-1" pointerEvents="box-none">
-        {choice("light", props.lightSelected)}
-        {choice("dark", props.darkSelected)}
+        {props.appearance !== "dark" ? choice("light", props.lightSelected) : null}
+        {props.appearance !== "light" ? choice("dark", props.darkSelected) : null}
       </View>
       <Text
         className="min-w-0 flex-1 px-1 text-lg font-t3-medium"
@@ -350,6 +357,7 @@ export function ThemeAppearanceSection() {
             (theme) => theme.id !== "material-you" || systemColorsAvailable,
           ).map((theme) => (
             <ThemeCard
+              appearance={theme.appearance}
               disabled={!isReady}
               key={theme.id}
               label={themeName(theme, m)}

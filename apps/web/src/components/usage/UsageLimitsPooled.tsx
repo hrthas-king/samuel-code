@@ -696,11 +696,17 @@ export function UsageLimitsPooled({
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
+  const hasAntigravityWithoutLimits = [...presentations.values()].some(({ serverConfig }) =>
+    serverConfig?.providers.some(
+      (provider) => provider.enabled && provider.driver === "antigravity" && !provider.usageLimits,
+    ),
+  );
   return (
     <div className="flex flex-col gap-8">
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
+      !hasAntigravityWithoutLimits &&
       quotaSources.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>
@@ -726,6 +732,18 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
+      {hasAntigravityWithoutLimits ? (
+        <section className="space-y-1 rounded-xl border p-4">
+          <h2 className="text-sm font-medium">Antigravity</h2>
+          <p className="text-sm text-muted-foreground">
+            <T>
+              The Antigravity ACP connection does not report live subscription limits. The usage
+              overview reads history from local Antigravity session databases when access is
+              allowed.
+            </T>
+          </p>
+        </section>
+      ) : null}
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>

@@ -2,6 +2,8 @@ import { OrchestratorMcpFailure, ProviderDriverKind, ProviderInstanceId } from "
 import * as Effect from "effect/Effect";
 
 import * as BotService from "../../../swarm/BotService.ts";
+import * as BotContext from "../../../swarm/BotContextService.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SwarmService from "../../../swarm/SwarmService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -30,6 +32,39 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
 
         if (input.action === "bot_list") {
           return { bots: yield* bots.listBots(true).pipe(Effect.mapError(fromSwarmError)) };
+        }
+        if (input.action === "bot_context") {
+          const botId = yield* required(input.botId, "botId");
+          const context = yield* BotContext.BotContextService;
+          const projectId = scope.thread
+            ? (yield* (yield* ThreadManagement.ThreadManagementService)
+                .getThreadRecords(scope.thread.threadId, [])
+                .pipe(Effect.mapError((cause) => invalid(cause.message)))).thread.projectId
+            : input.projectId;
+          const result = yield* context
+            .sources({
+              botId,
+              ...(projectId === undefined ? {} : { projectId }),
+            })
+            .pipe(Effect.mapError(fromSwarmError));
+          return {
+            ...result,
+            harnessSkills: result.harnessSkills.map(({ name, enabled }) => ({ name, enabled })),
+            projectMemories: result.projectMemories.map(({ title, version }) => ({
+              title,
+              version,
+            })),
+            globalMemories: result.globalMemories.map(({ title, scope, version }) => ({
+              title,
+              scope,
+              version,
+            })),
+            botSkills: result.botSkills.map(({ name, enabled, version }) => ({
+              name,
+              enabled,
+              version,
+            })),
+          };
         }
         if (input.action === "list") {
           return {

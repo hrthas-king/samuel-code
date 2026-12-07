@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import { pipe } from "effect/Function";
 
+import { UsageTokenTotals } from "@samuel/contracts";
 import type { UsageRecord } from "@samuel/provider-core/server/usage";
 import * as NodeSqliteClient from "@samuel/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { Mutable } from "effect/Types";
 
 type FieldValue = number | bigint | Uint8Array;
 type Fields = Map<number, FieldValue[]>;
@@ -139,25 +141,36 @@ const MODEL_IDS: Record<number, string> = {
   1681: "gemini-pro-orchestrator-argon",
 };
 
-// Effort and routing variants share the base model's price.
+const RATE_SUFFIX =
+  /-(?:extra-low|xhigh|low|medium|high|tiered|control|thinking|agent|orchestrator|trial|n|r|a|b)$/;
+const RATE_BASE = /^(?:gemini-\d+(?:\.\d+)?-[a-z]|claude-(?:sonnet|opus|haiku)-\d|gpt-(?:oss-)?\d)/;
+
 export const antigravityRateModel = (model: string) => {
-  const base = model.replace(
-    /-(?:extra-low|low|medium|high|tiered|control|thinking|agent|orchestrator|trial|n|r)$/,
-    "",
-  );
-  return /^gemini-3-flash-(?:agent(?:-[ab])?|[ab])$/.test(model)
-    ? "gemini-3.5-flash"
-    : model === "gemini-3.7-flash-safety-le"
-      ? "gemini-3.7-flash"
-      : model === "gemini-pro-orchestrator-neon"
-        ? "gemini-4-neon"
-        : model === "gemini-pro-orchestrator-argon" || model === "gemini-pro-orchestrator-g1-pro"
-          ? "gemini-4-argon"
-          : model === "gemini-pro-orchestrator"
-            ? "gemini-4-carbon"
-            : base === "gemini-3-flash"
-              ? "gemini-3-flash-preview"
-              : base;
+  let base = model;
+  while (true) {
+    if (/^gemini-3-flash-(?:agent(?:-[ab])?|[ab])$/.test(base)) return "gemini-3.5-flash";
+    switch (base) {
+      case "gemini-3.7-flash-safety-le":
+        return "gemini-3.7-flash";
+      case "gemini-pro-orchestrator-neon":
+        return "gemini-4-neon";
+      case "gemini-pro-orchestrator-argon":
+      case "gemini-pro-orchestrator-g1-pro":
+        return "gemini-4-argon";
+      case "gemini-pro-orchestrator":
+        return "gemini-4-carbon";
+      case "gemini-3-flash":
+        return "gemini-3-flash-preview";
+    }
+    const shorter = base.replace(RATE_SUFFIX, "");
+    if (
+      shorter === base ||
+      (!RATE_BASE.test(shorter) && !shorter.startsWith("gemini-pro-orchestrator"))
+    ) {
+      return base;
+    }
+    base = shorter;
+  }
 };
 
 function withRateModel(record: UsageRecord): UsageRecord {
@@ -204,7 +217,7 @@ interface Metadata {
   model: string;
   modelId: number;
   timestampMs: number | null;
-  usages: Fields[];
+  usages: ReadonlyArray<{ readonly usage: Fields; readonly keys: readonly string[] }>;
 }
 
 function metadata(bytes: Uint8Array, step: boolean): Metadata {
@@ -232,7 +245,13 @@ function metadata(bytes: Uint8Array, step: boolean): Metadata {
     timestampMs: step
       ? (timestamp(nested(data, 8)) ?? timestamp(nested(data, 1)))
       : timestamp(nested(nested(data, 9), 4)),
-    usages,
+    usages: usages.map((usage) => ({
+      usage,
+      keys: ([11, 12, 7] as const).flatMap((key) => {
+        const id = textAt(usage, key);
+        return id ? [`antigravity:${key}:${id}`] : [];
+      }),
+    })),
   };
 }
 
@@ -241,13 +260,20 @@ function blob(value: unknown): Uint8Array {
   return value;
 }
 
-interface UsageCandidate {
-  record: UsageRecord;
-  modelId: number;
-  modelQuality: number;
-  keys: readonly string[];
-  timestampQuality: number;
-}
+const UsageCandidate = Schema.Struct({
+  record: Schema.Struct({
+    sessionId: Schema.String,
+    timestampMs: Schema.Finite,
+    model: Schema.String,
+    totals: UsageTokenTotals,
+    dedupeKey: Schema.String,
+  }),
+  modelId: Schema.Number,
+  modelQuality: Schema.Number,
+  keys: Schema.Array(Schema.String),
+  timestampQuality: Schema.Number,
+});
+type UsageCandidate = typeof UsageCandidate.Type;
 
 class AntigravityDatabaseDecodeError extends Schema.TaggedError<AntigravityDatabaseDecodeError>()(
   "AntigravityDatabaseDecodeError",
@@ -263,17 +289,20 @@ const GENERATION_PAGE_ROWS = 1;
 const STEP_PAGE_ROWS = 64;
 
 const readDatabase = Effect.fn("readDatabase")(function* (
-  path: string,
   sessionId: string,
   fallbackTimestamp: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const decode = <A>(evaluate: () => A) =>
-    Effect.try({
-      try: evaluate,
-      catch: (cause) => new AntigravityDatabaseDecodeError({ path, cause }),
-    });
-  yield* sql.unsafe("PRAGMA busy_timeout = 100");
+  let skippedRows = 0;
+  const decodeRow = <A>(evaluate: () => A): A | null => {
+    try {
+      return evaluate();
+    } catch {
+      skippedRows++;
+      return null;
+    }
+  };
+  yield* sql.unsafe("PRAGMA busy_timeout = 750");
   return yield* Effect.gen(function* () {
     const tables = new Set(
       (yield* sql.unsafe<{ readonly name: unknown }>(
@@ -303,9 +332,11 @@ const readDatabase = Effect.fn("readDatabase")(function* (
           if (step && row.data === null) continue;
           const idx = row.idx;
           if (typeof idx !== "number") {
-            return yield* new AntigravityDatabaseDecodeError({ path });
+            skippedRows++;
+            continue;
           }
-          entries.push({ idx, entry: yield* decode(() => metadata(blob(row.data), step)) });
+          const entry = decodeRow(() => metadata(blob(row.data), step));
+          if (entry !== null) entries.push({ idx, entry });
         }
         if (rows.length < pageRows) break;
         after = rows[rows.length - 1]!.row_id;
@@ -325,7 +356,7 @@ const readDatabase = Effect.fn("readDatabase")(function* (
       for (const row of yield* sql.unsafe<{ readonly data: unknown }>(
         "SELECT data FROM trajectory_metadata_blob",
       )) {
-        trajectoryTimestamp ??= yield* decode(() =>
+        trajectoryTimestamp ??= decodeRow(() =>
           pipe(blob(row.data), fields, (message) => nested(message, 2), timestamp),
         );
       }
@@ -337,23 +368,22 @@ const readDatabase = Effect.fn("readDatabase")(function* (
           true,
         )
       : [];
-    return yield* decode(() => {
-      const models = new Map<number, string | null>();
-      for (const { entry } of [...generations, ...steps]) {
-        if (entry.modelId > 0 && isConcreteModel(entry.model))
-          rememberModel(models, entry.modelId, entry.model);
-      }
-      return {
-        candidates: usageCandidates(
-          sessionId,
-          generations,
-          steps,
-          trajectoryTimestamp,
-          fallbackTimestamp,
-        ),
-        models,
-      };
-    });
+    const models = new Map<number, string | null>();
+    for (const { entry } of [...generations, ...steps]) {
+      if (entry.modelId > 0 && isConcreteModel(entry.model))
+        rememberModel(models, entry.modelId, entry.model);
+    }
+    return {
+      candidates: usageCandidates(
+        sessionId,
+        generations,
+        steps,
+        trajectoryTimestamp,
+        fallbackTimestamp,
+      ),
+      models: [...models],
+      skippedRows,
+    };
   }).pipe(sql.withTransaction);
 });
 
@@ -371,7 +401,7 @@ function usageCandidates(
     ["generation", generations],
   ] as const) {
     for (const [index, { idx, entry }] of entries.entries()) {
-      for (const [usageIndex, usage] of entry.usages.entries()) {
+      for (const [usageIndex, { usage, keys }] of entry.usages.entries()) {
         const modelId = numberAt(usage, 1) || entry.modelId;
         const generation = source === "step" ? generationModels.get(idx) : undefined;
         // A retry can use a different model than its enclosing generation or step.
@@ -398,18 +428,11 @@ function usageCandidates(
           0
         )
           continue;
-        const keys = ([11, 12, 7] as const).flatMap((key) => {
-          const id = textAt(usage, key);
-          return id ? [`antigravity:${key}:${id}`] : [];
-        });
-        const record: UsageRecord = {
-          provider: "antigravity",
+        const record = {
           sessionId,
           timestampMs: entry.timestampMs ?? trajectoryTimestamp ?? fallbackTimestamp,
           model,
           totals,
-          reportedCostUsd: null,
-          speed: "standard",
           dedupeKey: keys[0] ?? `antigravity:${sessionId}:${source}:${index}:${usageIndex}`,
         };
         records.push({
@@ -425,10 +448,22 @@ function usageCandidates(
   return records;
 }
 
-interface CachedDatabase {
-  readonly fingerprint: string;
-  readonly data: Effect.Success<ReturnType<typeof readDatabase>>;
-}
+const CachedDatabase = Schema.Struct({
+  fingerprint: Schema.String,
+  data: Schema.NullOr(
+    Schema.Struct({
+      candidates: Schema.Array(UsageCandidate),
+      models: Schema.Array(Schema.Tuple([Schema.Number, Schema.NullOr(Schema.String)])),
+      skippedRows: Schema.Number,
+    }),
+  ),
+});
+type CachedDatabase = typeof CachedDatabase.Type;
+const CacheFile = Schema.fromJsonString(
+  Schema.Array(Schema.Tuple([Schema.String, CachedDatabase])),
+);
+export const decodeAntigravityUsageCache = Schema.decodeUnknownEffect(CacheFile);
+export const encodeAntigravityUsageCache = Schema.encodeEffect(CacheFile);
 
 /** Fingerprint canonical DB/WAL paths by size, mtime and ctime; WAL holds new rows, and ctime catches restored mtimes. */
 export const makeAntigravityUsageCache = () => new Map<string, CachedDatabase>();
@@ -447,10 +482,14 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
   const files: Array<{ root: string; path: string; records: UsageRecord[] }> = [];
   const errors: string[] = [];
   const models = new Map<number, string | null>();
-  const pending: Array<{ data: NonNullable<CachedDatabase["data"]>; fileIndex: number }> = [];
+  const pending: Array<{
+    data: NonNullable<CachedDatabase["data"]>;
+    fileIndex: number;
+    modifiedMs: number;
+  }> = [];
   const identities = new Map<string, number>();
   const groups: Array<
-    UsageCandidate & { parent: number; size: number; owner: number; fileIndex: number }
+    Mutable<UsageCandidate> & { parent: number; size: number; owner: number; fileIndex: number }
   > = [];
   const find = (index: number): number => {
     let root = index;
@@ -526,15 +565,28 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
         Effect.map((stat) => ({ stat, part: `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}` })),
       );
     const { stat, part } = yield* fingerprintOf(path);
-    const wal = yield* fingerprintOf(`${path}-wal`).pipe(Effect.option);
-    const fingerprint = `${part}/${wal._tag === "Some" ? wal.value.part : "-"}`;
+    const wal = yield* fingerprintOf(`${path}-wal`).pipe(
+      Effect.catchIf(
+        (error) => (error.cause as NodeJS.ErrnoException | undefined)?.code === "ENOENT",
+        () => Effect.succeed(null),
+      ),
+    );
+    const fingerprint = `${part}/${wal?.part ?? "-"}`;
+    const modifiedMs = Math.max(stat.mtimeMs, wal?.stat.mtimeMs ?? 0);
     const cached = cache?.get(canonical);
-    if (cached?.fingerprint === fingerprint) return cached.data;
-    const data = yield* readDatabase(path, pathService.basename(path, ".db"), stat.mtimeMs).pipe(
+    if (cached?.fingerprint === fingerprint) return { data: cached.data, modifiedMs };
+    const data = yield* readDatabase(pathService.basename(path, ".db"), modifiedMs).pipe(
       Effect.provide(NodeSqliteClient.layer({ filename: path, readonly: true })),
     );
+    if (data?.skippedRows) {
+      yield* Effect.logWarning("Skipped invalid Antigravity usage rows", {
+        file: pathService.basename(path),
+        errorType: "InvalidMetadata",
+        skippedRows: data.skippedRows,
+      });
+    }
     cache?.set(canonical, { fingerprint, data });
-    return data;
+    return { data, modifiedMs };
   });
   const walk = Effect.fn("antigravityUsageReader.walk")(function* (
     directory: string,
@@ -543,8 +595,12 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
     const names = yield* fileSystem.readDirectory(directory).pipe(
       Effect.catchTags({
         PlatformError: (cause) => {
-          if (cause.reason._tag !== "NotFound") errors.push(directory);
-          return Effect.succeed(null);
+          if (cause.reason._tag === "NotFound") return Effect.succeed(null);
+          errors.push(directory);
+          return Effect.logWarning("Could not list Antigravity usage directory", {
+            directory: pathService.basename(directory),
+            errorType: cause.reason._tag,
+          }).pipe(Effect.as(null));
         },
       }),
     );
@@ -563,19 +619,32 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
       if (type === "Directory") {
         yield* walk(path, root);
       } else if ((type === "File" || type === null) && name.endsWith(".db")) {
-        const data = yield* readFile(path).pipe(
-          Effect.catch(() => {
+        const file = yield* readFile(path).pipe(
+          Effect.catch((cause) => {
             errors.push(path);
-            return Effect.succeed(null);
+            return Effect.logWarning("Could not read Antigravity usage database", {
+              file: pathService.basename(path),
+              errorType: cause._tag,
+            }).pipe(Effect.as(null));
           }),
         );
-        if (data === null) continue;
+        if (file === null || file.data === null) continue;
+        const { data, modifiedMs } = file;
+        if (data.skippedRows > 0) errors.push(path);
         for (const [id, model] of data.models) {
           rememberModel(models, id, model);
         }
         const fileIndex = files.length;
         files.push({ root, path, records: [] });
-        pending.push({ data, fileIndex });
+        if (
+          modifiedMs < sinceMs &&
+          data.candidates.every(
+            ({ record, keys }) => record.timestampMs < sinceMs && keys.length === 0,
+          )
+        ) {
+          continue;
+        }
+        pending.push({ data, fileIndex, modifiedMs });
       }
     }
   });
@@ -583,8 +652,16 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
   if (cache !== undefined) {
     for (const key of cache.keys()) if (!visited.has(key)) cache.delete(key);
   }
-  for (const { data, fileIndex } of pending) {
+  for (const { data, fileIndex, modifiedMs } of pending) {
     for (const [index, candidate] of data.candidates.entries()) {
+      // Older keyed records can still disambiguate copies of a more recent generation.
+      if (
+        modifiedMs < sinceMs &&
+        candidate.record.timestampMs < sinceMs &&
+        candidate.keys.length === 0
+      ) {
+        continue;
+      }
       const learned = models.get(candidate.modelId);
       const fallback = learned === null ? undefined : MODEL_IDS[candidate.modelId];
       const model =
@@ -607,7 +684,14 @@ export const readAntigravityUsage = Effect.fn("readAntigravityUsage")(function* 
   }
   for (const [index, group] of groups.entries()) {
     if (group.parent === index && group.record.timestampMs >= sinceMs) {
-      files[group.fileIndex]!.records.push(withRateModel(group.record));
+      files[group.fileIndex]!.records.push(
+        withRateModel({
+          ...group.record,
+          provider: "antigravity",
+          reportedCostUsd: null,
+          speed: "standard",
+        }),
+      );
     }
   }
   return { files, errors };

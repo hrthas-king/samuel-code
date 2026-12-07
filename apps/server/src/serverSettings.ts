@@ -23,6 +23,7 @@ import {
   globalIdleCompaction,
   isSecretReference,
   type SecretReference,
+  type UsageLimitSourceId,
   withIdleCompaction,
 } from "@samuel/contracts";
 import * as Cache from "effect/Cache";
@@ -319,6 +320,27 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+function ensureLocalHarnessSettingsAllowed(
+  current: ServerSettings,
+  next: ServerSettings,
+  patch: ServerSettingsPatch,
+  settingsPath: string,
+): Effect.Effect<void, ServerSettingsError> {
+  if (
+    next.strictLocalHarnessMode &&
+    (Object.keys(patch.usageLimitSources ?? {}) as UsageLimitSourceId[]).some(
+      (id) =>
+        next.usageLimitSources[id]?.enabled === true &&
+        current.usageLimitSources[id]?.enabled !== true,
+    )
+  ) {
+    return Effect.fail(
+      new ServerSettingsError({ settingsPath, operation: "strict-local-harness" }),
+    );
+  }
+  return Effect.void;
+}
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -401,14 +423,26 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     ready: Effect.void,
     getSettings,
     updateSettings: (patch) =>
-      updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
-      ),
+      updateTestSettings((currentSettings) => {
+        const next = applyServerSettingsPatch(currentSettings, patch);
+        return ensureLocalHarnessSettingsAllowed(
+          currentSettings,
+          next,
+          patch,
+          "test settings",
+        ).pipe(Effect.as(next));
+      }),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
           const patched = applyServerSettingsPatch(currentSettings, patch);
+          yield* ensureLocalHarnessSettingsAllowed(
+            currentSettings,
+            patched,
+            patch,
+            "test settings",
+          );
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),
@@ -1673,17 +1707,20 @@ const make = Effect.gen(function* () {
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
     updateSettings: (patch) =>
-      updateAndPersistSettings(patch, (current) =>
-        ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-          Effect.as(applyServerSettingsPatch(current, patch)),
-        ),
-      ),
+      updateAndPersistSettings(patch, (current) => {
+        const next = applyServerSettingsPatch(current, patch);
+        return ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
+          Effect.andThen(ensureLocalHarnessSettingsAllowed(current, next, patch, settingsPath)),
+          Effect.as(next),
+        );
+      }),
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);
+          yield* ensureLocalHarnessSettingsAllowed(current, patched, patch, settingsPath);
           return applyProviderInstanceMutation(patched, mutation);
         }),
       ),

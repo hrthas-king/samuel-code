@@ -66,6 +66,34 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
   });
 });
 
+it("explains local history when an enabled Antigravity connection has no live limits", async () => {
+  const { usageLimits: _limits, ...account } = managedChatGpt("antigravity", "Antigravity");
+  const antigravity = { ...account, driver: ProviderDriverKind.make("antigravity") };
+  const presentations = (enabled: boolean) =>
+    new Map([
+      [
+        EnvironmentId.make("desk"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: { providers: [{ ...antigravity, enabled }] },
+        },
+      ],
+    ]);
+
+  await using screen = await render(
+    <UsageLimitsPooled presentations={presentations(true)} now={Date.parse(checkedAt)} />,
+  );
+  await expect.element(screen.getByRole("heading", { name: "Antigravity" })).toBeVisible();
+  await expect.element(screen.getByText(/reads history from local Antigravity/)).toBeVisible();
+
+  await screen.rerender(
+    <UsageLimitsPooled presentations={presentations(false)} now={Date.parse(checkedAt)} />,
+  );
+  await expect
+    .element(screen.getByRole("heading", { name: "Antigravity" }))
+    .not.toBeInTheDocument();
+});
+
 describe("UsageLimitsPooled next refill", () => {
   it("skips elapsed resets while waiting for refreshed account data", async () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {

@@ -122,6 +122,21 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
 }) {
   const analytics = yield* Effect.serviceOption(AnalyticsService.AnalyticsService);
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const ensureManagedAuthAllowed = Effect.gen(function* () {
+    if (Option.isNone(settings)) return;
+    const strict = yield* settings.value.getSettings.pipe(
+      Effect.map((config) => config.strictLocalHarnessMode),
+      Effect.orElseSucceed(() => true),
+    );
+    if (strict) {
+      return yield* new ProviderSetupError({
+        instanceId: options.instanceId,
+        operation: "strict-local-harness",
+        detail:
+          "Managed Codex is blocked in strict local Harness mode. Run `codex login` and select an existing CLI login, or change the mode in Diagnostics.",
+      });
+    }
+  });
   const track = Effect.fn("CodexChatGptAuth.track")(function* <A, E extends ProviderSetupError, R>(
     event: "auth" | "transfer",
     properties: Readonly<Record<string, string>>,
@@ -428,6 +443,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     yield* clearTokens;
   });
   const exchange = Effect.fn("CodexChatGptAuth.exchange")(function* (body: URLSearchParams) {
+    yield* ensureManagedAuthAllowed;
     const endpoints = yield* discover;
     const response = yield* http
       .execute(
@@ -501,6 +517,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     method: string,
     context: ProviderAuthFlowContext,
   ) {
+    yield* ensureManagedAuthAllowed;
     const endpoints = yield* discover;
     const existing = yield* read;
     const previous = Option.getOrUndefined(existing);
@@ -805,6 +822,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
       )
       .pipe(Effect.map(Hex.encode), Effect.orDie);
   const access = Effect.gen(function* () {
+    yield* ensureManagedAuthAllowed;
     const saved = yield* read;
     if (Option.isNone(saved))
       return yield* failure("access", "Sign in with ChatGPT to use managed Codex.");
@@ -868,6 +886,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     return record;
   }).pipe(Effect.uninterruptible, withSessionLock, lock.withPermit);
   const logout = Effect.gen(function* () {
+    yield* ensureManagedAuthAllowed;
     const credentials = Option.getOrUndefined(yield* read);
     let confirmed = !credentials?.refreshToken;
     if (credentials?.refreshToken) {
@@ -903,6 +922,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
       : "Signed out locally. Remote revocation could not be confirmed. Disconnect the app in ChatGPT Settings.";
   });
   if (options.reconnectProfile) {
+    yield* ensureManagedAuthAllowed;
     const { idTokenHint: _hint, ...registration } = options.reconnectProfile;
     yield* saveRegistration(registration).pipe(Effect.orDie);
   }
@@ -911,6 +931,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     credentialBinding: store.binding,
     refreshMethodsAfterAuth: true,
     methods: Effect.gen(function* () {
+      yield* ensureManagedAuthAllowed;
       const saved = yield* readRegistrations;
       const active = Option.getOrUndefined(yield* read);
       const sessions = (yield* readSessions).sessions;
@@ -1010,6 +1031,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     logout: lock.withPermit(withSessionLock(logout)),
   });
   const reconnectProfile = Effect.fnUntraced(function* (methodId: string) {
+    yield* ensureManagedAuthAllowed;
     if (methodId === "chatgpt-change-account") return null;
     const registrations = yield* readRegistrations;
     const active = Option.getOrUndefined(yield* read);
@@ -1026,6 +1048,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     return { ...registration, ...(session?.idToken ? { idTokenHint: session.idToken } : {}) };
   });
   const exportProfile = Effect.gen(function* () {
+    yield* ensureManagedAuthAllowed;
     const credentials = Option.getOrUndefined(yield* read);
     const registration =
       credentials &&
@@ -1047,6 +1070,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
     stopSessions: Effect.Effect<void, ProviderSetupError>,
   ) => {
     const validate = Effect.gen(function* () {
+      yield* ensureManagedAuthAllowed;
       const endpoints = yield* discover;
       const credentials = profile.credentials;
       if (
@@ -1101,6 +1125,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
   };
   return {
     controller: { ...controller, reconnectProfile, importProfile },
+    ensureManagedAuthAllowed,
     read,
     access,
     profileKey,

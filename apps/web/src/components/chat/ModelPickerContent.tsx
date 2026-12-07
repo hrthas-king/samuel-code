@@ -8,7 +8,8 @@ import {
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@samuel/contracts";
-import { resolveSelectableModel } from "@samuel/shared/model";
+import { getProviderOptionCurrentLabel, resolveSelectableModel } from "@samuel/shared/model";
+import { isReasoningSelect } from "@samuel/client-runtime/model-traits";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
@@ -82,6 +83,7 @@ type ModelPickerItem = {
   shortName?: string;
   subProvider?: string;
   badge?: "new";
+  effortLabel?: string;
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
   instanceDisplayName: string;
@@ -595,6 +597,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (!entry) {
         continue;
       }
+      const capabilityBySlug = new Map(
+        entry.snapshot.models.map((model) => [model.slug, model.capabilities] as const),
+      );
       for (const model of models) {
         const key = modelPickerModelKey(instanceId, model.slug);
         if (
@@ -609,12 +614,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           continue;
         }
         seenKeys.add(key);
+        const effort = capabilityBySlug.get(model.slug)?.optionDescriptors?.find(isReasoningSelect);
+        const effortLabel = getProviderOptionCurrentLabel(effort);
         out.push({
           slug: model.slug,
           name: model.name,
           ...(model.shortName ? { shortName: model.shortName } : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
+          ...(effortLabel ? { effortLabel } : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
           instanceId,
@@ -1234,6 +1242,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
+                    effortLabel={model.effortLabel}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}

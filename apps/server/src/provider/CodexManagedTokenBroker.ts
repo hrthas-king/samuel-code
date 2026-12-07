@@ -14,6 +14,7 @@ import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 import * as Protocol from "./CodexManagedTokenProtocol.ts";
 
@@ -43,6 +44,7 @@ export class CodexManagedTokenBroker extends Context.Service<
 const io = <A>(f: () => Promise<A>) =>
   Effect.tryPromise({ try: f, catch: (cause) => new BrokerStartError({ cause }) });
 const acquireListener = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
   const identity = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const environmentId = yield* identity.getEnvironmentId;
   const platform = yield* HostProcess.Platform;
@@ -157,6 +159,7 @@ const acquireListener = Effect.gen(function* () {
               const credentials = yield* auth.access.pipe(
                 Effect.timeout(Protocol.COMMAND_TIMEOUT_MS),
               );
+              if ((yield* settings.getSettings).strictLocalHarnessMode) return;
               yield* Protocol.writeFrame(
                 socket,
                 encodeResponse({ token: credentials.accessToken }),
@@ -208,18 +211,30 @@ const acquireListener = Effect.gen(function* () {
   return { endpoint: owned.endpoint, awaitIdle: FiberSet.awaitEmpty(jobs) };
 });
 const make = Effect.gen(function* () {
-  const scope = yield* Scope.fork(yield* Effect.scope);
-  const acquired = yield* acquireListener.pipe(Scope.provide(scope), Effect.result);
-  if (acquired._tag === "Failure") {
-    yield* Scope.close(scope, Exit.fail(acquired.failure));
-    return CodexManagedTokenBroker.of({
-      endpoint: Effect.fail(acquired.failure),
-      awaitIdle: Effect.void,
-    });
-  }
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const scope = yield* Effect.scope;
+  const acquire = Effect.gen(function* () {
+    const listenerScope = yield* Scope.fork(scope);
+    return yield* acquireListener.pipe(
+      Scope.provide(listenerScope),
+      Effect.tapError((error) => Scope.close(listenerScope, Exit.fail(error))),
+    );
+  });
+  const context = yield* Effect.context<Effect.Services<typeof acquire>>();
+  const start = yield* Effect.cached(acquire.pipe(Effect.provideContext(context)));
+  let listener: Effect.Effect<void> = Effect.void;
   return CodexManagedTokenBroker.of({
-    endpoint: Effect.succeed(acquired.success.endpoint),
-    awaitIdle: acquired.success.awaitIdle,
+    endpoint: Effect.gen(function* () {
+      const strict = yield* settings.getSettings.pipe(
+        Effect.map((current) => current.strictLocalHarnessMode),
+        Effect.orElseSucceed(() => true),
+      );
+      if (strict) return yield* new BrokerStartError({ cause: "Strict local Harness mode" });
+      const running = yield* start;
+      listener = running.awaitIdle;
+      return running.endpoint;
+    }),
+    awaitIdle: Effect.suspend(() => listener),
   });
 });
 export const layer = Layer.effect(CodexManagedTokenBroker, make);

@@ -7,6 +7,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@samuel/shared/HostProcess";
 import {
   EnvironmentId,
   IsoDateTime,
@@ -35,6 +37,7 @@ import {
   assertWritablePathInWorkspace,
   computeFrozenTestHashes,
   countOccupiedWorkerSlots,
+  providerRateLimitDelayMs,
   redactSecrets,
   selectDispatchableTasks,
   verifyFrozenTestHashes,
@@ -86,7 +89,11 @@ function createSyntheticReturnRateRepo(): {
   };
 }
 
-function makeTestLayer(projectId: ProjectId, workspaceRoot: string) {
+function makeTestLayer(
+  projectId: ProjectId,
+  workspaceRoot: string,
+  onLaunch?: (input: ThreadLaunchService.ThreadLaunchInput) => void,
+) {
   let threadCounter = 0;
   const now = IsoDateTime.make("2026-12-01T00:00:00.000Z");
 
@@ -116,40 +123,42 @@ function makeTestLayer(projectId: ProjectId, workspaceRoot: string) {
       ),
   } as unknown as ProjectStore.ProjectStoreV2["Service"]);
 
+  const providerFixtures = [
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: "0.173.0",
+      models: [{ slug: "gpt-6-luna", name: "GPT-6 Luna" }],
+    },
+    {
+      instanceId: ProviderInstanceId.make("opencode"),
+      driver: ProviderDriverKind.make("opencode"),
+      displayName: "OpenCode",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: "2.4.3",
+      models: [{ slug: "opencode/big-pickle", name: "Big Pickle" }],
+    },
+    {
+      instanceId: ProviderInstanceId.make("broken-harness"),
+      driver: ProviderDriverKind.make("cursor"),
+      displayName: "Broken Harness",
+      enabled: true,
+      installed: false,
+      status: "error",
+      message: "CLI binary not installed",
+      version: null,
+      models: [],
+    },
+  ];
   const mockProviderRegistry = Layer.succeed(ProviderRegistry.ProviderRegistry, {
-    getProviders: Effect.succeed([
-      {
-        instanceId: ProviderInstanceId.make("codex"),
-        driver: ProviderDriverKind.make("codex"),
-        displayName: "Codex",
-        enabled: true,
-        installed: true,
-        status: "ready",
-        version: "0.173.0",
-        models: [{ slug: "gpt-6-luna", name: "GPT-6 Luna" }],
-      },
-      {
-        instanceId: ProviderInstanceId.make("opencode"),
-        driver: ProviderDriverKind.make("opencode"),
-        displayName: "OpenCode",
-        enabled: true,
-        installed: true,
-        status: "ready",
-        version: "2.4.3",
-        models: [{ slug: "opencode/big-pickle", name: "Big Pickle" }],
-      },
-      {
-        instanceId: ProviderInstanceId.make("broken-harness"),
-        driver: ProviderDriverKind.make("cursor"),
-        displayName: "Broken Harness",
-        enabled: true,
-        installed: false,
-        status: "error",
-        message: "CLI binary not installed",
-        version: null,
-        models: [],
-      },
-    ]),
+    getProviders: Effect.succeed(providerFixtures),
+    refreshWorkspaceSnapshot: () => Effect.succeed(providerFixtures),
   } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
 
   const mockServerSettings = Layer.succeed(ServerSettings.ServerSettingsService, {
@@ -180,6 +189,7 @@ function makeTestLayer(projectId: ProjectId, workspaceRoot: string) {
 
   const mockThreadLaunch = Layer.succeed(ThreadLaunchService.ThreadLaunchService, {
     launch: (input: ThreadLaunchService.ThreadLaunchInput) => {
+      onLaunch?.(input);
       threadCounter += 1;
       const threadId = ThreadId.make(`thread:mock:${threadCounter}`);
       return Effect.succeed({
@@ -206,12 +216,43 @@ function makeTestLayer(projectId: ProjectId, workspaceRoot: string) {
     mockServerSettings,
     mockThreadManagement,
     mockThreadLaunch,
+    NodeServices.layer,
+    Layer.succeed(HostProcess.HomeDirectory, workspaceRoot),
   );
 
   return SwarmRuntime.layer.pipe(Layer.provideMerge(baseDeps));
 }
 
 describe("SwarmGuard pure security and graph invariants", () => {
+  it("waits for the native retry deadline and backs off exponentially when the provider omits it", () => {
+    const now = Date.parse("2026-12-05T00:00:00.000Z");
+    const failure = {
+      class: "usage_limit" as const,
+      code: "429",
+      message: "Rate limited",
+      retryable: true,
+    };
+    assert.strictEqual(providerRateLimitDelayMs(failure, undefined, now, 0), 2_000);
+    assert.strictEqual(providerRateLimitDelayMs(failure, undefined, now, 3), 16_000);
+    assert.strictEqual(
+      providerRateLimitDelayMs(
+        { ...failure, resetAt: IsoDateTime.make("2026-12-05T00:01:00.000Z") },
+        undefined,
+        now,
+        1,
+      ),
+      60_000,
+    );
+    assert.strictEqual(
+      providerRateLimitDelayMs(
+        failure,
+        { attempt: 1, maxAttempts: null, retryDelayMs: 30_000 },
+        now,
+        0,
+      ),
+      30_000,
+    );
+  });
   it("T13: blocks read-only writes, traversal, symlink escape outside worktree, and frozen test writes", () => {
     const repo = createSyntheticReturnRateRepo();
     const outsideDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "samuel-outside-"));
@@ -344,10 +385,61 @@ describe("SwarmGuard pure security and graph invariants", () => {
 
 describe("BotService, SwarmService, and Post-MVP Extensions", () => {
   it.effect(
-    "T17 & T15: persistent Bot rebinding, frozen snapshot, deactivation, and private memory isolation",
+    "keeps the same-provider cap across concurrent Swarm dispatches while other instances can start",
+    () => {
+      const repo = createSyntheticReturnRateRepo();
+      const projectId = ProjectId.make("proj:provider-cap");
+      return Effect.gen(function* () {
+        const swarm = yield* SwarmService.SwarmService;
+        const first = yield* swarm.createRun({ projectId, goal: "First run" });
+        const second = yield* swarm.createRun({ projectId, goal: "Second run" });
+        yield* swarm.addTask({
+          swarmRunId: first.swarmRunId,
+          title: "A",
+          prompt: "Read A",
+          kind: "research",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        });
+        yield* swarm.addTask({
+          swarmRunId: second.swarmRunId,
+          title: "B",
+          prompt: "Read B",
+          kind: "research",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        });
+        yield* swarm.addTask({
+          swarmRunId: second.swarmRunId,
+          title: "C",
+          prompt: "Read C",
+          kind: "research",
+          providerInstanceId: ProviderInstanceId.make("opencode"),
+        });
+        const results = yield* Effect.all(
+          [swarm.dispatchReadyTasks(first.swarmRunId), swarm.dispatchReadyTasks(second.swarmRunId)],
+          { concurrency: 2 },
+        );
+        const tasks = results.flatMap((run) => run.tasks);
+        assert.strictEqual(
+          tasks.filter((task) => task.driverKind === "codex" && task.status === "RUNNING").length,
+          1,
+        );
+        assert.strictEqual(
+          tasks.filter((task) => task.driverKind === "opencode" && task.status === "RUNNING")
+            .length,
+          1,
+        );
+      }).pipe(
+        Effect.ensuring(Effect.sync(repo.cleanup)),
+        Effect.provide(makeTestLayer(projectId, repo.dir)),
+      );
+    },
+  );
+  it.effect(
+    "T17 & T15: dispatch uses the frozen Bot binding and scoped context after rebinding",
     () => {
       const repo = createSyntheticReturnRateRepo();
       const projectId = ProjectId.make("proj:test-1");
+      const launches: ThreadLaunchService.ThreadLaunchInput[] = [];
       return Effect.gen(function* () {
         const botSvc = yield* BotService.BotService;
         const swarmSvc = yield* SwarmService.SwarmService;
@@ -360,6 +452,7 @@ describe("BotService, SwarmService, and Post-MVP Extensions", () => {
             providerInstanceId: ProviderInstanceId.make("codex"),
             driverKind: ProviderDriverKind.make("codex"),
             model: "gpt-6-luna",
+            options: [{ id: "reasoningEffort", value: "low" }],
           },
           allowedProviderInstanceIds: [
             ProviderInstanceId.make("codex"),
@@ -464,6 +557,31 @@ describe("BotService, SwarmService, and Post-MVP Extensions", () => {
         assert.strictEqual(cleanHandoff.redactionCount, 1);
         assert.isFalse(cleanHandoff.summary.includes("FAKE_SECRET_999999"));
 
+        const readOnlyTask = {
+          swarmRunId: run.swarmRunId,
+          assignedBotId: codexBot.botId,
+          title: "Check the calculation",
+          prompt: "Review return rates",
+          kind: "research" as const,
+        };
+        const denied = yield* Effect.flip(
+          swarmSvc.addTask({ ...readOnlyTask, writablePaths: ["src"] }),
+        );
+        assert.strictEqual(denied.code, "permission_denied");
+        const withTask = yield* swarmSvc.addTask(readOnlyTask);
+        assert.deepStrictEqual(withTask.writablePaths, []);
+        yield* swarmSvc.dispatchReadyTasks(run.swarmRunId);
+        assert.deepStrictEqual(launches[0]?.modelSelection, {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-6-luna",
+          options: [{ id: "reasoningEffort", value: "low" }],
+        });
+        const prompt = launches[0]?.initialMessage?.text ?? "";
+        assert.include(prompt, "Plan carefully v1");
+        assert.include(prompt, "Planner private note");
+        assert.notInclude(prompt, "Plan carefully v2");
+        assert.notInclude(prompt, "FAKE_SECRET_ABC123");
+
         // Deactivating bot blocks new runs while preserving historical lookup
         yield* botSvc.setBotStatus({ botId: workerBot.botId, status: "disabled" });
         const blockedRun = yield* Effect.exit(
@@ -478,7 +596,7 @@ describe("BotService, SwarmService, and Post-MVP Extensions", () => {
         assert.strictEqual(histBot.status, "disabled");
       }).pipe(
         Effect.ensuring(Effect.sync(repo.cleanup)),
-        Effect.provide(makeTestLayer(projectId, repo.dir)),
+        Effect.provide(makeTestLayer(projectId, repo.dir, (input) => launches.push(input))),
       );
     },
   );
@@ -731,6 +849,29 @@ describe("BotService, SwarmService, and Post-MVP Extensions", () => {
             model: "opencode/big-pickle",
           },
         });
+
+        const directInput = {
+          projectId,
+          name: botA.name,
+          memberBotIds: [botA.botId],
+          directBotId: botA.botId,
+        };
+        const [direct, reopened] = yield* Effect.all(
+          [botSvc.createGroupRoom(directInput), botSvc.createGroupRoom(directInput)],
+          { concurrency: 2 },
+        );
+        const soloGroup = yield* botSvc.createGroupRoom({
+          projectId,
+          name: botA.name,
+          memberBotIds: [botA.botId],
+        });
+        assert.strictEqual(reopened.roomId, direct.roomId);
+        assert.notStrictEqual(soloGroup.roomId, direct.roomId);
+        assert.strictEqual(
+          (yield* botSvc.listGroupRooms(projectId)).find((entry) => entry.roomId === direct.roomId)
+            ?.directBotId,
+          botA.botId,
+        );
 
         // v0.3.0 Group Chat: wake cap enforced + authorized escalation creates SwarmRun
         const room = yield* botSvc.createGroupRoom({

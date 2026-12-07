@@ -345,10 +345,20 @@ const layerUsage = UsageService.layer.pipe(
   Layer.provide(layerServerSettings),
 );
 
+const layerModelManifest = ModelManifest.layer.pipe(Layer.provide(layerServerSettings));
+const layerAntigravityInstallation = AntigravityInstallation.AntigravityInstallation.layer.pipe(
+  Layer.provide(layerServerSettings),
+  Layer.provide(layerModelManifest),
+);
+
 const layerResourceDiagnostics = Layer.mergeAll(
   HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
   layerResourceTelemetry,
-  ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
+  ProcessDiagnostics.layer.pipe(
+    Layer.provide(layerResourceTelemetry),
+    Layer.provide(layerServerSettings),
+    Layer.provide(layerAntigravityInstallation),
+  ),
   ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
   ProcessGroupMetrics.layer.pipe(Layer.provide(layerResourceTelemetry)),
 );
@@ -825,12 +835,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
   Layer.provideMerge(
-    Layer.mergeAll(
-      AntigravityInstallation.AntigravityInstallation.layer.pipe(
-        Layer.provide(layerServerSettings),
-      ),
-      CodexInstallation.CodexInstallation.layer,
-    ),
+    Layer.mergeAll(layerAntigravityInstallation, CodexInstallation.CodexInstallation.layer),
   ),
 );
 
@@ -840,7 +845,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       layerProviderEventLoggers,
-      ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(ModelManifest.layer)),
+      ModelManifest.layerModelCatalog.pipe(Layer.provideMerge(layerModelManifest)),
       ResetCreditCoordinator.layer,
       ProviderLatestVersions.layer,
       McpProviderSessions.layer,
@@ -862,7 +867,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   Layer.provideMerge(layerRepositoryIdentityResolver),
-  Layer.provideMerge(CodexManagedTokenBroker.layer),
+  Layer.provideMerge(CodexManagedTokenBroker.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provideMerge(layerServerEnvironment),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(

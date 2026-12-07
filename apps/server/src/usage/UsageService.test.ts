@@ -139,8 +139,8 @@ const WINDOW: UsageSummaryInput = {
 };
 
 const setup = Effect.gen(function* () {
-  const home = yield* Effect.promise(() =>
-    NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "usage-service-test-")),
+  const home = yield* Effect.promise(async () =>
+    NodeFSP.realpath(await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "usage-service-test-"))),
   );
   yield* Effect.addFinalizer(() =>
     Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true })),
@@ -2983,6 +2983,52 @@ describe("UsageService", () => {
             settings,
           }),
         ),
+      );
+    }),
+  );
+
+  it.effect("lists Antigravity conversation directories before reading any history", () =>
+    Effect.gen(function* () {
+      const { home, settings } = yield* setup;
+      const root = NodePath.join(home, "antigravity-access");
+      const conversations = NodePath.join(root, "conversations");
+      yield* Effect.promise(() => writeAntigravityStep(conversations));
+      const instanceId = ProviderInstanceId.make("antigravity");
+      const driver = ProviderDriverKind.make("antigravity");
+      const instance = {
+        driver,
+        enabled: true,
+        environment: [{ name: "ANTIGRAVITY_DATA_DIR", value: root, sensitive: false }],
+      };
+
+      yield* Effect.gen(function* () {
+        const settingsService = yield* ServerSettings.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const cachePath = NodePath.join(config.stateDir, "antigravity-usage-v1.json");
+        yield* settingsService.updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance,
+        });
+        const service = yield* UsageService.make;
+        const pending = yield* service.readSummary(WINDOW);
+        const request = pending.accessRequests?.find((entry) => entry.instanceId === instanceId);
+        assert.include(request?.paths ?? [], conversations);
+        assert.isFalse(pending.buckets.some((bucket) => bucket.provider === "antigravity"));
+        assert.isFalse(yield* fs.exists(cachePath));
+
+        yield* settingsService.updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: { ...instance, usageAccess: "allowed" },
+        });
+        const allowed = yield* service.readSummary(WINDOW);
+        assert.isTrue(allowed.buckets.some((bucket) => bucket.provider === "antigravity"));
+        assert.isTrue(yield* fs.exists(cachePath));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerService({ prefix: "antigravity-access-test", home, settings })),
       );
     }),
   );

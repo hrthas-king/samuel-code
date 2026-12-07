@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
@@ -217,7 +218,11 @@ it.live.each(
           "native-auth-unchanged",
         );
       }).pipe(
-        Effect.provide(CodexManagedTokenBroker.layer),
+        Effect.provide(
+          CodexManagedTokenBroker.layer.pipe(
+            Layer.provideMerge(ServerSettings.layerTest({ strictLocalHarnessMode: false })),
+          ),
+        ),
         Effect.provideService(HostProcess.Arguments, [
           process.execPath,
           NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url)),

@@ -281,6 +281,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
   [WS_METHODS.botsList]: "bots",
+  [WS_METHODS.botContextSources]: "bots",
   [WS_METHODS.botsGet]: "bots",
   [WS_METHODS.botsUpsert]: "bots",
   [WS_METHODS.botsSetStatus]: "bots",

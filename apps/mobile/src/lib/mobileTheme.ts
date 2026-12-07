@@ -25,18 +25,24 @@ export type MobileThemeIds = Readonly<Record<MobileThemeAppearance, MobileThemeI
 export const MOBILE_THEME_OPTIONS: ReadonlyArray<{
   readonly id: MobileThemeId;
   readonly label: string;
+  readonly appearance?: MobileThemeAppearance;
 }> = [
   { id: DEFAULT_MOBILE_THEME_ID, label: "Samuel" },
   { id: "material-you", label: "Material You" },
-  ...BUILT_IN_THEMES.map((theme) => ({ id: theme.id as MobileThemeId, label: theme.label })),
+  ...BUILT_IN_THEMES.map((theme) => ({
+    id: theme.id as MobileThemeId,
+    label: theme.label,
+    ...(theme.variants ? {} : { appearance: theme.appearance }),
+  })),
 ];
 
 export type MobileThemeVariable = keyof ReturnType<typeof createMobileThemeVariables>;
 export type MobileThemeVariables = Readonly<Record<MobileThemeVariable, string>>;
 
-function normalizeMobileThemeId(value: unknown): MobileThemeId {
-  return typeof value === "string" && (MOBILE_THEME_IDS as readonly string[]).includes(value)
-    ? (value as MobileThemeId)
+function normalizeMobileThemeId(value: unknown, appearance: MobileThemeAppearance): MobileThemeId {
+  const theme = MOBILE_THEME_OPTIONS.find((option) => option.id === value);
+  return theme && (!theme.appearance || theme.appearance === appearance)
+    ? theme.id
     : DEFAULT_MOBILE_THEME_ID;
 }
 
@@ -49,16 +55,15 @@ export function resolveMobileThemeIds(preferences: {
   readonly lightThemeId?: unknown;
   readonly darkThemeId?: unknown;
 }): MobileThemeIds {
-  const legacyThemeId = normalizeMobileThemeId(preferences.themeId);
   return {
-    light:
-      preferences.lightThemeId === undefined
-        ? legacyThemeId
-        : normalizeMobileThemeId(preferences.lightThemeId),
-    dark:
-      preferences.darkThemeId === undefined
-        ? legacyThemeId
-        : normalizeMobileThemeId(preferences.darkThemeId),
+    light: normalizeMobileThemeId(
+      preferences.lightThemeId === undefined ? preferences.themeId : preferences.lightThemeId,
+      "light",
+    ),
+    dark: normalizeMobileThemeId(
+      preferences.darkThemeId === undefined ? preferences.themeId : preferences.darkThemeId,
+      "dark",
+    ),
   };
 }
 
@@ -452,11 +457,11 @@ export function getMobileThemeColors(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
 ): ThemeColors {
-  if (themeId === DEFAULT_MOBILE_THEME_ID) {
-    return appearance === "dark" ? SAMUEL_CODE_DARK_THEME_COLORS : SAMUEL_CODE_LIGHT_THEME_COLORS;
-  }
+  const standard =
+    appearance === "dark" ? SAMUEL_CODE_DARK_THEME_COLORS : SAMUEL_CODE_LIGHT_THEME_COLORS;
+  if (themeId === DEFAULT_MOBILE_THEME_ID) return standard;
   const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? SAMUEL_CHAT_THEME;
-  return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+  return getThemeColorsForAppearance(theme, appearance) ?? standard;
 }
 
 export function getMobileThemeVariables(
@@ -464,19 +469,20 @@ export function getMobileThemeVariables(
   appearance: MobileThemeAppearance,
   overrides: Partial<MobileThemeVariables> | null = null,
 ): MobileThemeVariables {
+  const activeThemeId = normalizeMobileThemeId(themeId, appearance);
   const colors = getMobileThemeColors(themeId, appearance);
   const groupedCard =
-    themeId === DEFAULT_MOBILE_THEME_ID
+    activeThemeId === DEFAULT_MOBILE_THEME_ID
       ? appearance === "light"
         ? colors.toolbarControlHover
         : colors.sidebarRowActive
-      : themeId === "t3-chat"
+      : activeThemeId === "t3-chat"
         ? appearance === "light"
           ? colors.toolbarControl
           : colors.surface
         : colors.muted;
   const mobileColors =
-    themeId === DEFAULT_MOBILE_THEME_ID
+    activeThemeId === DEFAULT_MOBILE_THEME_ID
       ? {
           ...colors,
           messageSurface: flattenThemeColor(
@@ -492,9 +498,9 @@ export function getMobileThemeVariables(
     mobileColors,
     appearance,
     groupedCard,
-    themeId === "t3-chat" && appearance === "dark"
+    activeThemeId === "t3-chat" && appearance === "dark"
       ? [colors.messageActionForeground, colors.messageAction]
-      : themeId !== DEFAULT_MOBILE_THEME_ID && themeId !== "t3-chat"
+      : activeThemeId !== DEFAULT_MOBILE_THEME_ID && activeThemeId !== "t3-chat"
         ? [colors.messageAction, colors.messageActionForeground]
         : undefined,
   );
@@ -508,8 +514,7 @@ export function getMobileThemePreviewColors(
 ): ThemePreviewColors {
   if (themeId === DEFAULT_MOBILE_THEME_ID || themeId === "material-you")
     return STANDARD_THEME_PREVIEW_COLORS[appearance];
-  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? SAMUEL_CHAT_THEME;
-  const colors = getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
+  const colors = getMobileThemeColors(themeId, appearance);
   return {
     canvas: themeColorToNativeColor(colors.canvas),
     accent: themeColorToNativeColor(colors.accent),

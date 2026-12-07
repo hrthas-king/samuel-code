@@ -140,6 +140,9 @@ export type ProviderUsageReader<Config, R> =
   | (ProviderUsageRateModel & {
       readonly kind: "scan";
       readonly provider: UsageProviderKind;
+      readonly paths?: (
+        input: Pick<ProviderUsageScanInput<Config>, "instances" | "settings">,
+      ) => Effect.Effect<readonly string[], never, R>;
       /** Fails only when the whole usage read cannot go on; an unreadable source is a status. */
       readonly scan: (
         input: ProviderUsageScanInput<Config>,

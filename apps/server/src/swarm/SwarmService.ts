@@ -53,6 +53,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import { DEFAULT_PROVIDER_RUN_CAP } from "@samuel/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -60,6 +63,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as BotContext from "./BotContextService.ts";
 import * as BotService from "./BotService.ts";
 import {
   ACTIVE_TASK_STATUSES,
@@ -69,6 +73,7 @@ import {
   computeFrozenTestHashes,
   computeTaskFingerprint,
   intersectWritablePaths,
+  providerRateLimitDelayMs,
   redactSecrets,
   selectDispatchableTasks,
   sha256Text,
@@ -81,6 +86,7 @@ import * as SwarmStore from "./SwarmStore.ts";
 const nowIsoEffect = DateTime.now.pipe(
   Effect.map((dt) => IsoDateTime.make(DateTime.formatIso(dt))),
 );
+const isSwarmRequestError = Schema.is(SwarmRequestError);
 const isoAfterMs = (nowMs: number, deltaMs: number): IsoDateTime =>
   IsoDateTime.make(DateTime.formatIso(DateTime.makeUnsafe(nowMs + deltaMs)));
 
@@ -179,6 +185,10 @@ export interface SwarmServiceShape {
   readonly dispatchReadyTasks: (
     swarmRunId: SwarmRunId,
   ) => Effect.Effect<SwarmRunDetail, SwarmRequestError>;
+  readonly withProviderAdmission: <A, E, R>(
+    instanceId: ProviderInstanceId,
+    start: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | SwarmRequestError, R>;
   readonly syncRunFromThreads: (
     swarmRunId: SwarmRunId,
   ) => Effect.Effect<SwarmRunDetail, SwarmRequestError>;
@@ -240,6 +250,7 @@ export const layer: Layer.Layer<
   never,
   | SwarmStore.SwarmStore
   | BotService.BotService
+  | BotContext.BotContextService
   | ProjectStore.ProjectStoreV2
   | ProviderRegistry.ProviderRegistry
   | ServerSettings.ServerSettingsService
@@ -250,11 +261,49 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const store = yield* SwarmStore.SwarmStore;
     const bots = yield* BotService.BotService;
+    const botContext = yield* BotContext.BotContextService;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+    const dispatchLock = yield* Semaphore.make(1);
+    const scope = yield* Effect.scope;
+
+    const contextFor = (
+      bot: BotFrozenBinding | undefined,
+      projectId: ProjectId,
+      providerInstanceId: ProviderInstanceId,
+    ) => (bot ? botContext.prompt({ ...bot, providerInstanceId }, projectId) : Effect.succeed(""));
+
+    const providerCaps = serverSettings.getSettings.pipe(
+      Effect.map(
+        (settings): Readonly<Record<string, number>> => settings.maxConcurrentRunsPerProvider,
+      ),
+      Effect.orElseSucceed((): Readonly<Record<string, number>> => ({})),
+    );
+
+    const withProviderAdmission: SwarmServiceShape["withProviderAdmission"] = Effect.fn(
+      "SwarmService.withProviderAdmission",
+    )(function* <A, E, R>(instanceId: ProviderInstanceId, start: Effect.Effect<A, E, R>) {
+      const caps = yield* providerCaps;
+      const { active, retryAt } = yield* store.providerDispatchState(instanceId);
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (retryAt !== null && Date.parse(retryAt) > nowMs) {
+        return yield* new SwarmRequestError({
+          code: "budget_exceeded",
+          message: `Provider '${instanceId}' is cooling down until ${retryAt}.`,
+        });
+      }
+      const cap = caps?.[instanceId] ?? DEFAULT_PROVIDER_RUN_CAP;
+      if (active >= cap) {
+        return yield* new SwarmRequestError({
+          code: "budget_exceeded",
+          message: `Provider '${instanceId}' has reached its concurrent run limit (${cap}).`,
+        });
+      }
+      return yield* start;
+    }, dispatchLock.withPermit);
 
     const requireRunDetail = Effect.fn("SwarmService.requireRunDetail")(function* (
       swarmRunId: SwarmRunId,
@@ -451,14 +500,21 @@ export const layer: Layer.Layer<
       });
 
       // Intersect writable paths against run permissions AND bot writable paths
-      const requestedWritable = input.writablePaths ?? [];
-      let effectiveWritable =
-        requestedWritable.length > 0
-          ? intersectWritablePaths(run.permissions.writablePaths, requestedWritable)
-          : [];
-      if (effectiveWritable.length > 0 && assignedBot && assignedBot.writablePaths.length > 0) {
-        effectiveWritable = intersectWritablePaths(assignedBot.writablePaths, effectiveWritable);
-      }
+      const effectiveWritable = yield* Effect.try({
+        try: () => {
+          const runPaths = intersectWritablePaths(
+            run.permissions.writablePaths,
+            input.writablePaths ?? [],
+          );
+          return assignedBot
+            ? intersectWritablePaths(assignedBot.writablePaths, runPaths)
+            : runPaths;
+        },
+        catch: (cause) => {
+          if (isSwarmRequestError(cause)) return cause;
+          throw cause;
+        },
+      });
 
       // Single-writer enforcement: never allow two concurrent/active tasks to write overlapping paths
       if (effectiveWritable.length > 0) {
@@ -563,10 +619,24 @@ export const layer: Layer.Layer<
 
       const updatedTasks = [...run.tasks, task];
       const nextRunStatus = deriveRunStatus(run.status, updatedTasks);
-      if (nextRunStatus !== run.status) {
+      const newBot =
+        assignedBot && !run.frozenBots.some((bot) => bot.botId === assignedBot?.botId)
+          ? assignedBot
+          : undefined;
+      if (nextRunStatus !== run.status || newBot) {
         const record = yield* store.getSwarmRunRecord(run.swarmRunId);
         if (record) {
-          yield* store.saveSwarmRunRecord({ ...record, status: nextRunStatus }, now);
+          yield* store.saveSwarmRunRecord(
+            {
+              ...record,
+              status: nextRunStatus,
+              frozenBots:
+                newBot && !record.frozenBots.some((bot) => bot.botId === newBot.botId)
+                  ? [...record.frozenBots, newBot]
+                  : record.frozenBots,
+            },
+            now,
+          );
         }
       }
 
@@ -622,6 +692,9 @@ export const layer: Layer.Layer<
         let nextStatus: SwarmTaskStatus = task.status;
         let lastError = task.lastError;
         let completedAt = task.completedAt;
+        let retryCount = task.retryCount;
+        let providerRetryAt = task.providerRetryAt;
+        let scheduleRetryAfterMs: number | null = null;
 
         if (observableTurns > run.limits.maxObservableTurnsPerTask && task.status === "RUNNING") {
           nextStatus = "CANCELLING";
@@ -646,6 +719,34 @@ export const layer: Layer.Layer<
           nextStatus = "FAILED";
           lastError = "Provider run failed.";
           completedAt = now;
+          const failureRecord = yield* threadManagement
+            .getThreadRecords(task.childThreadId, ["turnItems"], {
+              turnItemRunIds: [latestRun.id],
+              turnItemTypes: ["error"],
+              turnItemStatuses: ["failed"],
+            })
+            .pipe(Effect.orElseSucceed(() => null));
+          const item = failureRecord?.turnItems.findLast((entry) => entry.type === "error");
+          if (item?.type === "error") {
+            const nowMs = yield* Clock.currentTimeMillis;
+            const delay = providerRateLimitDelayMs(item.failure, item.retry, nowMs, retryCount);
+            if (delay !== null) {
+              providerRetryAt = isoAfterMs(nowMs, delay);
+              lastError = `Provider rate limited until ${providerRetryAt}.`;
+              if (
+                task.status === "RUNNING" &&
+                item.failure.retryable !== false &&
+                retryCount < task.maxAutoRetries &&
+                (run.deadlineAt === null ||
+                  Date.parse(providerRetryAt) < Date.parse(run.deadlineAt))
+              ) {
+                nextStatus = "RETRYING";
+                retryCount += 1;
+                scheduleRetryAfterMs = delay;
+                completedAt = null;
+              }
+            }
+          }
         } else if (latestRun.status === "cancelled" || latestRun.status === "interrupted") {
           nextStatus = "CANCELLED";
           completedAt = now;
@@ -675,6 +776,8 @@ export const layer: Layer.Layer<
           summary,
           lastError,
           completedAt,
+          retryCount,
+          ...(providerRetryAt === undefined ? {} : { providerRetryAt }),
           externalOpPending: nextStatus === "RUNNING",
           attempts,
         };
@@ -689,6 +792,13 @@ export const layer: Layer.Layer<
           nextTask.externalOpPending !== task.externalOpPending;
         if (changed) {
           yield* store.saveSwarmTask(nextTask, now);
+          if (scheduleRetryAfterMs !== null) {
+            yield* Effect.sleep(scheduleRetryAfterMs).pipe(
+              Effect.andThen(Effect.suspend(() => dispatchReadyTasks(swarmRunId))),
+              Effect.ignoreCause({ log: true }),
+              Effect.forkIn(scope),
+            );
+          }
         }
         updatedTasks.push(nextTask);
       }
@@ -725,9 +835,9 @@ export const layer: Layer.Layer<
       return yield* requireRunDetail(swarmRunId);
     });
 
-    const dispatchReadyTasks = Effect.fn("SwarmService.dispatchReadyTasks")(function* (
-      swarmRunId: SwarmRunId,
-    ) {
+    const dispatchReadyTasks: SwarmServiceShape["dispatchReadyTasks"] = Effect.fn(
+      "SwarmService.dispatchReadyTasks",
+    )(function* (swarmRunId: SwarmRunId) {
       const now = yield* nowIsoEffect;
       const run = yield* syncRunFromThreads(swarmRunId);
       if (
@@ -740,7 +850,32 @@ export const layer: Layer.Layer<
         return run;
       }
 
-      const dispatchable = selectDispatchableTasks(run.tasks, run.limits);
+      const caps = yield* providerCaps;
+      const nowMs = yield* Clock.currentTimeMillis;
+      const instanceIds = new Set(run.tasks.map((task) => task.providerInstanceId));
+      const availableByProvider = new Map(
+        yield* Effect.forEach(instanceIds, (instanceId) =>
+          store
+            .providerDispatchState(instanceId)
+            .pipe(
+              Effect.map(
+                ({ active, retryAt }) =>
+                  [
+                    instanceId,
+                    retryAt !== null && Date.parse(retryAt) > nowMs
+                      ? 0
+                      : Math.max(0, (caps?.[instanceId] ?? DEFAULT_PROVIDER_RUN_CAP) - active),
+                  ] as const,
+              ),
+            ),
+        ),
+      );
+      const dispatchable = selectDispatchableTasks(run.tasks, run.limits, (task) => {
+        const available = availableByProvider.get(task.providerInstanceId) ?? 0;
+        if (available === 0) return false;
+        availableByProvider.set(task.providerInstanceId, available - 1);
+        return true;
+      });
       if (dispatchable.length === 0) {
         return run;
       }
@@ -779,7 +914,19 @@ export const layer: Layer.Layer<
           .filter(Boolean)
           .join("\n");
 
-        const fullPrompt = `${botPromptHeader}\n\n${task.prompt}`;
+        const frozenBot = run.frozenBots.find((bot) => bot.botId === task.assignedBotId);
+        const context = yield* contextFor(frozenBot, run.projectId, task.providerInstanceId);
+        const selectedOptions =
+          frozenBot?.providerInstanceId === task.providerInstanceId && frozenBot.model === model
+            ? frozenBot.options
+            : undefined;
+        const fullPrompt = [
+          botPromptHeader,
+          task.prompt,
+          context ? `[Samuel Bot context]\n${context}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n\n");
 
         const workspaceStrategy: ThreadLaunchService.ThreadLaunchWorkspaceStrategy =
           task.isolation === "worktree" && run.baseCommitSha !== null
@@ -799,6 +946,7 @@ export const layer: Layer.Layer<
             modelSelection: {
               instanceId: task.providerInstanceId,
               model,
+              ...(selectedOptions === undefined ? {} : { options: selectedOptions }),
             },
             runtimeMode: task.writablePaths.length > 0 ? "full-access" : "auto",
             // OpenCode's native plan mode can block on an interactive approval question;
@@ -874,7 +1022,7 @@ export const layer: Layer.Layer<
       }
 
       return yield* requireRunDetail(swarmRunId);
-    });
+    }, dispatchLock.withPermit);
 
     const reviewTask = Effect.fn("SwarmService.reviewTask")(function* (
       input: SwarmReviewTaskInput,
@@ -1008,37 +1156,50 @@ export const layer: Layer.Layer<
         // Launch an independent reviewer thread (guaranteed != writer childThreadId)
         const reviewModel = reviewerMeta.model;
         if (reviewModel !== null && testExitCode === 0) {
-          const reviewLaunch = yield* threadLaunch
-            .launch({
-              commandId: CommandId.make(
-                `swarm:review:${run.swarmRunId}:${task.taskId}:${task.evidence.length + 1}`,
-              ),
-              projectId: run.projectId,
-              title: `[Swarm Review] ${task.title}`,
-              titleRenamed: true,
-              modelSelection: {
-                instanceId: reviewerProviderInstanceId,
-                model: reviewModel,
-              },
-              runtimeMode: "auto",
-              interactionMode: "plan",
-              workspaceStrategy: { type: "root" },
-              initialMessage: {
-                text: [
-                  `You are the independent READ-ONLY Reviewer for Swarm run ${run.swarmRunId}, task ${task.taskId}.`,
-                  `Base commit: ${baseRef}`,
-                  `Patch SHA-256: ${patchSha256}`,
-                  `Frozen test command: ${testCommand ?? "(none)"} (exit code: ${testExitCode})`,
-                  `Patch:\n\`\`\`diff\n${patchDiff.slice(0, 8000)}\n\`\`\``,
-                  `Test output:\n\`\`\`\n${(testOutput ?? "").slice(0, 4000)}\n\`\`\``,
-                  `Respond with APPROVED or REJECTED followed by concise review notes. Do NOT modify files.`,
-                ].join("\n\n"),
-                attachments: [],
-              },
-              createdBy: "agent",
-              creationSource: "mcp",
-            })
-            .pipe(Effect.orElseSucceed(() => null));
+          const context = yield* contextFor(reviewerBot, run.projectId, reviewerProviderInstanceId);
+          const options =
+            reviewerBot?.providerInstanceId === reviewerProviderInstanceId &&
+            reviewerBot.model === reviewModel
+              ? reviewerBot.options
+              : undefined;
+          const reviewLaunch = yield* withProviderAdmission(
+            reviewerProviderInstanceId,
+            threadLaunch
+              .launch({
+                commandId: CommandId.make(
+                  `swarm:review:${run.swarmRunId}:${task.taskId}:${task.evidence.length + 1}`,
+                ),
+                projectId: run.projectId,
+                title: `[Swarm Review] ${task.title}`,
+                titleRenamed: true,
+                modelSelection: {
+                  instanceId: reviewerProviderInstanceId,
+                  model: reviewModel,
+                  ...(options === undefined ? {} : { options }),
+                },
+                runtimeMode: "auto",
+                interactionMode: "plan",
+                workspaceStrategy: { type: "root" },
+                initialMessage: {
+                  text: [
+                    `You are the independent READ-ONLY Reviewer for Swarm run ${run.swarmRunId}, task ${task.taskId}.`,
+                    `Base commit: ${baseRef}`,
+                    `Patch SHA-256: ${patchSha256}`,
+                    `Frozen test command: ${testCommand ?? "(none)"} (exit code: ${testExitCode})`,
+                    `Patch:\n\`\`\`diff\n${patchDiff.slice(0, 8000)}\n\`\`\``,
+                    `Test output:\n\`\`\`\n${(testOutput ?? "").slice(0, 4000)}\n\`\`\``,
+                    `Respond with APPROVED or REJECTED followed by concise review notes. Do NOT modify files.`,
+                    context ? `[Samuel Bot context]\n${context}` : "",
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n"),
+                  attachments: [],
+                },
+                createdBy: "agent",
+                creationSource: "mcp",
+              })
+              .pipe(Effect.orElseSucceed(() => null)),
+          );
           if (reviewLaunch !== null) {
             reviewerThreadId = reviewLaunch.threadId;
             reviewerRunId = reviewLaunch.projection.runs.at(-1)?.id ?? null;
@@ -1485,6 +1646,7 @@ export const layer: Layer.Layer<
       }),
 
       dispatchReadyTasks,
+      withProviderAdmission,
       syncRunFromThreads,
       reviewTask,
       cancelRun,

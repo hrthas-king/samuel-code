@@ -24,6 +24,49 @@ import * as UsageLimitSources from "./UsageLimitSources.ts";
 
 const encodeConfigEvent = Schema.encodeSync(ServerConfigStreamEvent);
 
+it.effect(
+  "strict local mode blocks configured sources before resolving secrets or sending requests",
+  () =>
+    Effect.gen(function* () {
+      const sources = yield* UsageLimitSources.make;
+      yield* sources.refresh;
+      const [source] = yield* sources.current;
+      expect(source).toMatchObject({ blockedReason: "strict_local_harness", accounts: [] });
+      const refusal = yield* Effect.result(
+        sources.consumeResetCredit({
+          sourceId: UsageLimitSourceId.make("hub"),
+          accountId: "test-account",
+          creditId: "test-credit",
+        }),
+      );
+      expect(refusal._tag).toBe("Failure");
+    }).pipe(
+      Effect.provide([
+        ServerSettings.layerTest({
+          usageLimitSources: {
+            [UsageLimitSourceId.make("hub")]: {
+              kind: "cliproxy",
+              enabled: true,
+              url: "https://quota.example.test",
+              managementKey: "test-key",
+            },
+          },
+        }),
+        Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make(() => Effect.die("Unexpected request")),
+        ),
+        Layer.mock(SecretResolver.SecretResolver)({
+          read: () => Effect.die("Unexpected secret read"),
+        }),
+        Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+          shouldRunScopeWork: () => Effect.succeed(false),
+        }),
+        NodeCrypto.layer,
+      ]),
+    ),
+);
+
 it.effect("keeps malformed source URLs encodable for config subscribers", () =>
   Effect.gen(function* () {
     const sources = yield* UsageLimitSources.make;
@@ -63,6 +106,7 @@ it.effect("keeps malformed source URLs encodable for config subscribers", () =>
         invalidate: () => Effect.void,
       }),
       ServerSettings.layerTest({
+        strictLocalHarnessMode: false,
         usageLimitSources: {
           [UsageLimitSourceId.make("local-hub")]: {
             kind: "cliproxy",
@@ -167,6 +211,7 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
         invalidate: () => Effect.void,
       }),
       ServerSettings.layerTest({
+        strictLocalHarnessMode: false,
         usageLimitSources: {
           [UsageLimitSourceId.make("quota")]: {
             kind: "http",
@@ -209,6 +254,7 @@ it.effect("reads a management key from its secret provider", () => {
   }).pipe(
     Effect.provide([
       ServerSettings.layerTest({
+        strictLocalHarnessMode: false,
         usageLimitSources: {
           [UsageLimitSourceId.make("resolved-hub")]: {
             kind: "cliproxy",
@@ -285,6 +331,7 @@ it.effect("keeps an account's last good reading when the hub's next read of it i
   }).pipe(
     Effect.provide([
       ServerSettings.layerTest({
+        strictLocalHarnessMode: false,
         usageLimitSources: {
           [UsageLimitSourceId.make("hub")]: {
             kind: "cliproxy",

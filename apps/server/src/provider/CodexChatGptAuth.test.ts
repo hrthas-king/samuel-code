@@ -3,6 +3,7 @@ import * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Scope from "effect/Scope";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "node:crypto";
@@ -1844,7 +1845,12 @@ const makeRenewalBroker = Effect.gen(function* () {
       },
     };
   }).pipe(
-    Effect.provide(ServerSecretStore.layer),
+    Effect.provide(
+      Layer.merge(
+        ServerSettings.layerTest({ strictLocalHarnessMode: false }),
+        ServerSecretStore.layer,
+      ),
+    ),
     Effect.provideService(HttpClient.HttpClient, http),
     Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
       getEnvironmentId: Effect.succeed(environmentId),

@@ -110,6 +110,30 @@ export type BotRole = typeof BotRole.Type;
 export const BotMemoryScope = Schema.Literals(["bot_private", "project_shared", "user_global"]);
 export type BotMemoryScope = typeof BotMemoryScope.Type;
 
+export const BotAvatarColor = Schema.Literals([
+  "slate",
+  "indigo",
+  "teal",
+  "amber",
+  "rose",
+  "plum",
+  "blue",
+]);
+export type BotAvatarColor = typeof BotAvatarColor.Type;
+export const BotAvatarShape = Schema.Literals(["hexagon", "drop", "capsule", "diamond"]);
+export type BotAvatarShape = typeof BotAvatarShape.Type;
+export const BotAvatarStyle = Schema.Struct({ color: BotAvatarColor, shape: BotAvatarShape });
+export type BotAvatarStyle = typeof BotAvatarStyle.Type;
+
+export const BotSkillSource = Schema.Literals(["harness", "project", "global"]);
+export type BotSkillSource = typeof BotSkillSource.Type;
+export const BotSkillBinding = Schema.Struct({
+  source: BotSkillSource,
+  ref: TrimmedNonEmptyString.check(Schema.isMaxLength(1024)),
+});
+export type BotSkillBinding = typeof BotSkillBinding.Type;
+const BotSkillBindings = Schema.Array(BotSkillBinding).check(Schema.isMaxLength(128));
+
 export const BotProviderBinding = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
@@ -132,6 +156,9 @@ export const BotDefinition = Schema.Struct({
   name: TrimmedNonEmptyString,
   role: BotRole,
   status: BotStatus,
+  groupName: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+  avatar: Schema.optional(BotAvatarStyle),
+  skillBindings: Schema.optional(BotSkillBindings),
   description: Schema.String,
   instructions: Schema.String,
   instructionsVersion: PositiveInt,
@@ -160,6 +187,8 @@ export const BotFrozenBinding = Schema.Struct({
   allowedProjectIds: Schema.Array(ProjectId),
   writablePaths: Schema.Array(Schema.String),
   memoryScopes: Schema.Array(BotMemoryScope),
+  instructions: Schema.optional(Schema.String),
+  skillBindings: Schema.optional(BotSkillBindings),
 });
 export type BotFrozenBinding = typeof BotFrozenBinding.Type;
 
@@ -167,6 +196,9 @@ export const BotUpsertInput = Schema.Struct({
   botId: Schema.optional(BotId),
   name: TrimmedNonEmptyString,
   role: BotRole,
+  groupName: Schema.optional(Schema.String.check(Schema.isMaxLength(80))),
+  avatar: Schema.optional(BotAvatarStyle),
+  skillBindings: Schema.optional(BotSkillBindings),
   description: Schema.optional(Schema.String),
   instructions: Schema.optional(Schema.String),
   defaultBinding: BotProviderBinding,
@@ -352,6 +384,7 @@ export const SwarmTaskNode = Schema.Struct({
   worktreePath: Schema.NullOr(Schema.String),
   baseCommitSha: Schema.NullOr(Schema.String),
   retryCount: NonNegativeInt,
+  providerRetryAt: Schema.optionalKey(IsoDateTime),
   maxAutoRetries: NonNegativeInt,
   observableTurns: NonNegativeInt,
   createdByAgent: Schema.Boolean,
@@ -647,11 +680,41 @@ export const BotSkillUpsertInput = Schema.Struct({
 });
 export type BotSkillUpsertInput = typeof BotSkillUpsertInput.Type;
 
+export const BotContextSourcesInput = Schema.Struct({
+  botId: Schema.optional(BotId),
+  providerInstanceId: Schema.optional(ProviderInstanceId),
+  projectId: Schema.optional(ProjectId),
+  memoryScopes: Schema.optional(Schema.Array(BotMemoryScope)),
+  skillBindings: Schema.optional(BotSkillBindings),
+});
+export type BotContextSourcesInput = typeof BotContextSourcesInput.Type;
+
+export const BotContextSkill = Schema.Struct({
+  ...BotSkillBinding.fields,
+  name: Schema.String,
+  location: Schema.String,
+  available: Schema.Boolean,
+  enabled: Schema.Boolean,
+});
+export type BotContextSkill = typeof BotContextSkill.Type;
+
+export const BotContextSources = Schema.Struct({
+  harnessSkills: Schema.Array(BotContextSkill),
+  projectSkills: Schema.Array(BotContextSkill),
+  projectMemories: Schema.Array(BotMemoryEntry),
+  globalMemories: Schema.Array(BotMemoryEntry),
+  globalSkills: Schema.Array(BotContextSkill),
+  botSkills: Schema.Array(BotSkillEntry),
+  memoryScopes: Schema.Array(BotMemoryScope),
+});
+export type BotContextSources = typeof BotContextSources.Type;
+
 export const BotGroupRoom = Schema.Struct({
   roomId: BotGroupRoomId,
   projectId: ProjectId,
   name: TrimmedNonEmptyString,
   memberBotIds: Schema.Array(BotId),
+  directBotId: Schema.optional(BotId),
   maxWakesPerTurn: PositiveInt,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -676,6 +739,7 @@ export const BotGroupCreateRoomInput = Schema.Struct({
   projectId: ProjectId,
   name: TrimmedNonEmptyString,
   memberBotIds: Schema.Array(BotId),
+  directBotId: Schema.optional(BotId),
   maxWakesPerTurn: Schema.optional(PositiveInt),
 });
 export type BotGroupCreateRoomInput = typeof BotGroupCreateRoomInput.Type;

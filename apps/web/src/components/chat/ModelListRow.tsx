@@ -30,6 +30,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   showNewBadge?: boolean;
+  effortLabel?: string | undefined;
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
@@ -103,6 +104,18 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.effortLabel && !props.unavailable ? (
+          <div className="hidden max-w-24 sm:block">
+            <Badge variant="outline" size="sm" className="max-w-full">
+              <SharedTooltipTrigger
+                render={<span className="truncate tabular-nums" />}
+                label={gt`${{ effort: props.effortLabel }} default effort`}
+              >
+                {props.effortLabel}
+              </SharedTooltipTrigger>
+            </Badge>
+          </div>
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

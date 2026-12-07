@@ -3,7 +3,12 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { ProcessSignalActions } from "./ProcessSignalActions";
 import { resolveUsageAccess } from "@samuel/client-runtime/state/usage-access";
 import { environmentSession } from "../../state/session";
-import { AuthOrchestrationOperateScope } from "@samuel/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
+  DEFAULT_PROVIDER_RUN_CAP,
+} from "@samuel/contracts";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { AuthEnvironmentMaintainScope } from "@samuel/contracts";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
@@ -40,6 +45,7 @@ import { serverEnvironment } from "../../state/server";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
+import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import {
@@ -53,6 +59,9 @@ import { formatCpuTime } from "./ResourceTelemetryDiagnostics.logic";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { useEnvironmentProviders } from "../../state/environments";
+import { ScopedSwitch } from "./ScopedSwitch";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -739,6 +748,116 @@ export function DiagnosticsSettingsPanel() {
   return <DiagnosticsSettingsBody key={environment?.environmentId ?? ""} />;
 }
 
+function HarnessDiagnostics({
+  paths,
+}: {
+  readonly paths: NonNullable<
+    import("@samuel/contracts").ServerProcessDiagnosticsResult["harnesses"]
+  >;
+}) {
+  const gt = useGT();
+  const { environment } = useSettingsScope();
+  const id = environment?.environmentId ?? null;
+  const providers = useEnvironmentProviders();
+  const canManage = useEnvironmentScope(id, AuthProvidersManageScope);
+  const canManageAccess = useEnvironmentScope(id, AuthAccessWriteScope);
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const configured = id === null ? [] : (providers.get(id) ?? []).filter((p) => p.enabled);
+
+  return (
+    <SettingsSection title={gt`Local Harness boundaries`}>
+      <div className="flex items-center justify-between gap-4 py-3">
+        <div className="space-y-1">
+          <div className="text-sm font-medium">
+            <T>Strict local Harness mode</T>
+          </div>
+          <div className="text-xs text-muted-foreground">
+            <T>
+              External quota sources, managed Codex sign-in, and guest submissions are blocked in
+              this mode. Use your own subscription through the local Harness.
+            </T>
+          </div>
+        </div>
+        <ScopedSwitch
+          settingKeys={["strictLocalHarnessMode"]}
+          checked={settings.strictLocalHarnessMode}
+          disabled={!canManage || !canManageAccess}
+          aria-label={gt`Strict local Harness mode`}
+          onCheckedChange={(checked) => updateSettings({ strictLocalHarnessMode: checked })}
+        />
+      </div>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 pb-3 text-sm">
+        <dt>
+          <T>External quota sources</T>
+        </dt>
+        <dd>{settings.strictLocalHarnessMode ? gt`Blocked` : gt`Follow source settings`}</dd>
+        <dt>
+          <T>Model API forwarding</T>
+        </dt>
+        <dd>
+          <T>No inference proxy routes</T>
+        </dd>
+      </dl>
+      {configured.map((provider) => {
+        const path = paths.find((entry) => entry.instanceId === provider.instanceId);
+        const invocation =
+          path?.invocation === "cli"
+            ? gt`Local CLI`
+            : path?.invocation === "acp"
+              ? gt`Local ACP process`
+              : path?.invocation === "sdk"
+                ? gt`Provider SDK`
+                : path?.invocation === "managed"
+                  ? gt`Managed Codex`
+                  : path?.invocation === "service"
+                    ? gt`Configured service`
+                    : gt`Unavailable`;
+        const cap =
+          settings.maxConcurrentRunsPerProvider[provider.instanceId] ?? DEFAULT_PROVIDER_RUN_CAP;
+        return (
+          <div
+            key={provider.instanceId}
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 text-sm"
+          >
+            <div className="min-w-0">
+              <div className="font-medium">
+                {provider.displayName ?? provider.driver}{" "}
+                <span className="text-muted-foreground">
+                  {provider.version ?? gt`Unknown version`}
+                </span>
+              </div>
+              <div className="wrap-anywhere text-xs text-muted-foreground">
+                {invocation} · {path?.executablePath ?? gt`Executable path unavailable`}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <T>Swarm concurrency limit</T>
+              <NumberField
+                min={1}
+                max={16}
+                value={cap}
+                disabled={!canManage}
+                onValueChange={(value) => {
+                  if (value !== null && Number.isInteger(value) && value >= 1 && value <= 16) {
+                    updateSettings({
+                      maxConcurrentRunsPerProvider: { [provider.instanceId]: value },
+                    });
+                  }
+                }}
+              >
+                <NumberFieldGroup>
+                  <NumberFieldInput aria-label={gt`Swarm concurrency limit`} />
+                </NumberFieldGroup>
+              </NumberField>
+            </label>
+          </div>
+        );
+      })}
+    </SettingsSection>
+  );
+}
+
 function DiagnosticsSettingsBody() {
   const gt = useGT();
   const m = useMessages();
@@ -961,6 +1080,7 @@ function DiagnosticsSettingsBody() {
 
   return (
     <SettingsPageContainer width="expanded" className="gap-10">
+      <HarnessDiagnostics paths={processData?.harnesses ?? []} />
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
 
       <SettingsSection

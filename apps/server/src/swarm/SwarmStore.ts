@@ -84,6 +84,18 @@ const decodeJson = <S extends Schema.Top>(schema: S, raw: string, label: string)
 
 const encodeJson = (value: unknown): string => JSON.stringify(value);
 
+const BotProfile = Schema.Struct({
+  groupName: BotDefinition.fields.groupName,
+  avatar: BotDefinition.fields.avatar,
+  skillBindings: BotDefinition.fields.skillBindings,
+});
+type StoredBot = { readonly payload_json: string; readonly profile_json: string };
+const decodeBot = Effect.fnUntraced(function* (row: StoredBot) {
+  const bot = yield* decodeJson(BotDefinition, row.payload_json, "BotDefinition");
+  const profile = yield* decodeJson(BotProfile, row.profile_json, "BotProfile");
+  return { ...bot, ...profile };
+});
+
 export interface SwarmStoreShape {
   // Command receipts (idempotency)
   readonly getReceipt: (
@@ -148,6 +160,12 @@ export interface SwarmStoreShape {
   readonly listSwarmTasks: (
     swarmRunId: SwarmRunId,
   ) => Effect.Effect<ReadonlyArray<SwarmTaskNode>, SwarmRequestError>;
+  readonly providerDispatchState: (
+    instanceId: string,
+  ) => Effect.Effect<
+    { readonly active: number; readonly retryAt: string | null },
+    SwarmRequestError
+  >;
   readonly getSwarmTask: (
     taskId: SwarmTaskId,
   ) => Effect.Effect<SwarmTaskNode | null, SwarmRequestError>;
@@ -323,29 +341,28 @@ export const layer: Layer.Layer<SwarmStore, never, SqlClient.SqlClient> = Layer.
 
       listBots: Effect.fn("SwarmStore.listBots")(function* (includeDisabled) {
         const rows = includeDisabled
-          ? yield* sql<{ readonly payload_json: string }>`
-              SELECT payload_json FROM bots ORDER BY created_at ASC
+          ? yield* sql<StoredBot>`
+              SELECT payload_json, profile_json FROM bots ORDER BY created_at ASC
             `.pipe(Effect.mapError(mapStoreError("listBots")))
-          : yield* sql<{ readonly payload_json: string }>`
-              SELECT payload_json FROM bots WHERE status = 'active' ORDER BY created_at ASC
+          : yield* sql<StoredBot>`
+              SELECT payload_json, profile_json FROM bots WHERE status = 'active' ORDER BY created_at ASC
             `.pipe(Effect.mapError(mapStoreError("listBots")));
-        return yield* Effect.forEach(rows, (row) =>
-          decodeJson(BotDefinition, row.payload_json, "BotDefinition"),
-        );
+        return yield* Effect.forEach(rows, decodeBot);
       }),
 
       getBot: Effect.fn("SwarmStore.getBot")(function* (botId) {
-        const rows = yield* sql<{ readonly payload_json: string }>`
-          SELECT payload_json FROM bots WHERE bot_id = ${botId}
+        const rows = yield* sql<StoredBot>`
+          SELECT payload_json, profile_json FROM bots WHERE bot_id = ${botId}
         `.pipe(Effect.mapError(mapStoreError("getBot")));
         const row = rows[0];
-        return row ? yield* decodeJson(BotDefinition, row.payload_json, "BotDefinition") : null;
+        return row ? yield* decodeBot(row) : null;
       }),
 
       saveBot: Effect.fn("SwarmStore.saveBot")(function* (bot) {
+        const { avatar, groupName, skillBindings, ...definition } = bot;
         yield* sql`
-          INSERT INTO bots (bot_id, name, role, status, binding_version, instructions_version, payload_json, created_at, updated_at)
-          VALUES (${bot.botId}, ${bot.name}, ${bot.role}, ${bot.status}, ${bot.bindingVersion}, ${bot.instructionsVersion}, ${encodeJson(bot)}, ${bot.createdAt}, ${bot.updatedAt})
+          INSERT INTO bots (bot_id, name, role, status, binding_version, instructions_version, payload_json, profile_json, created_at, updated_at)
+          VALUES (${bot.botId}, ${bot.name}, ${bot.role}, ${bot.status}, ${bot.bindingVersion}, ${bot.instructionsVersion}, ${encodeJson(definition)}, ${encodeJson({ avatar, groupName, skillBindings })}, ${bot.createdAt}, ${bot.updatedAt})
           ON CONFLICT(bot_id) DO UPDATE SET
             name = excluded.name,
             role = excluded.role,
@@ -353,6 +370,7 @@ export const layer: Layer.Layer<SwarmStore, never, SqlClient.SqlClient> = Layer.
             binding_version = excluded.binding_version,
             instructions_version = excluded.instructions_version,
             payload_json = excluded.payload_json,
+            profile_json = excluded.profile_json,
             updated_at = excluded.updated_at
         `.pipe(Effect.mapError(mapStoreError("saveBot")));
       }),
@@ -526,6 +544,30 @@ export const layer: Layer.Layer<SwarmStore, never, SqlClient.SqlClient> = Layer.
       }),
 
       listSwarmTasks,
+
+      providerDispatchState: Effect.fn("SwarmStore.providerDispatchState")(function* (instanceId) {
+        const rows = yield* sql<{ readonly active: number; readonly retryAt: string | null }>`
+          WITH live_threads(thread_id) AS (
+            SELECT thread_id FROM orchestration_v2_projection_runs
+            WHERE status IN ('preparing', 'starting', 'running', 'waiting', 'queued')
+              AND json_extract(payload_json, '$.providerInstanceId') = ${instanceId}
+            UNION
+            SELECT child_thread_id FROM swarm_tasks AS task
+            WHERE status IN ('RUNNING', 'CANCELLING') AND child_thread_id IS NOT NULL
+              AND json_extract(payload_json, '$.providerInstanceId') = ${instanceId}
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs AS run
+                WHERE run.thread_id = task.child_thread_id
+              )
+          )
+          SELECT (SELECT COUNT(*) FROM live_threads) AS active,
+                 MAX(json_extract(payload_json, '$.providerRetryAt')) AS retryAt
+          FROM swarm_tasks
+          WHERE json_extract(payload_json, '$.providerInstanceId') = ${instanceId}
+            AND json_extract(payload_json, '$.providerRetryAt') IS NOT NULL
+        `.pipe(Effect.mapError(mapStoreError("providerDispatchState")));
+        return rows[0] ?? { active: 0, retryAt: null };
+      }),
 
       getSwarmTask: Effect.fn("SwarmStore.getSwarmTask")(function* (taskId) {
         const rows = yield* sql<{ readonly payload_json: string }>`

@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { msg, useGT, type Msg } from "gt-react";
 import { MoonIcon, SunIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import {
@@ -6,6 +6,7 @@ import {
   THEME_PREVIEW_RENDER_SPECS,
 } from "@samuel/shared/themePreview";
 import { cn } from "../../lib/utils";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   getThemeColorsForMode,
   getThemeModes,
@@ -13,6 +14,13 @@ import {
   type ThemeDefinition,
 } from "../../themePalette";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const THEME_LABELS: Readonly<Record<string, string | Msg>> = {
+  obsidian: msg({ context: "color theme name" })`Obsidian`,
+  "warm-charcoal": msg({ context: "color theme name" })`Warm Charcoal`,
+  "daylight-crystal": msg({ context: "color theme name" })`Daylight Crystal`,
+  "warm-alabaster": msg({ context: "color theme name" })`Warm Alabaster`,
+};
 
 const THEME_PREVIEW_ROLES = [
   "sidebar",
@@ -74,10 +82,14 @@ export function previewColorsOf(
   return card.previews.find((preview) => preview.mode === mode)?.colors ?? null;
 }
 
-export function getThemeCardDefinition(theme: ThemeDefinition): ThemeCardDefinition {
+export function getThemeCardDefinition(
+  theme: ThemeDefinition,
+  resolve?: MessageResolver,
+): ThemeCardDefinition {
+  const label = THEME_LABELS[theme.id];
   return {
     id: theme.id,
-    label: theme.label,
+    label: label !== undefined && resolve ? resolve(label) : theme.label,
     previews: getThemeModes(theme).map((mode) => {
       const colors = getThemeColorsForMode(theme, mode) ?? theme.colors;
       return {

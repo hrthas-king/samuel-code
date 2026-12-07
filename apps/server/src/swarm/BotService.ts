@@ -29,7 +29,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import { canBotReadMemory, redactSecrets } from "./SwarmGuard.ts";
+import { canBotReadMemory, redactSecrets, sha256Text } from "./SwarmGuard.ts";
 import * as SwarmStore from "./SwarmStore.ts";
 
 const nowIso = (): IsoDateTime => IsoDateTime.make(DateTime.formatIso(DateTime.nowUnsafe()));
@@ -60,6 +60,8 @@ export function freezeBotBinding(bot: BotDefinition): BotFrozenBinding {
     allowedProjectIds: [...bot.allowedProjectIds],
     writablePaths: [...bot.writablePaths],
     memoryScopes: [...bot.memoryScopes],
+    ...(bot.instructions ? { instructions: redactSecrets(bot.instructions).text } : {}),
+    ...(bot.skillBindings ? { skillBindings: bot.skillBindings } : {}),
   };
 }
 
@@ -149,6 +151,9 @@ export const layer: Layer.Layer<BotService, never, SwarmStore.SwarmStore> = Laye
         }
 
         const instructions = input.instructions ?? existing?.instructions ?? "";
+        const groupName = input.groupName?.trim() ?? existing?.groupName;
+        const avatar = input.avatar ?? existing?.avatar;
+        const skillBindings = input.skillBindings ?? existing?.skillBindings;
         const instructionsChanged = existing !== null && existing.instructions !== instructions;
         const bindingChanged =
           existing !== null &&
@@ -199,6 +204,9 @@ export const layer: Layer.Layer<BotService, never, SwarmStore.SwarmStore> = Laye
           name: input.name,
           role: input.role,
           status: existing?.status ?? "active",
+          ...(groupName === undefined ? {} : { groupName }),
+          ...(avatar === undefined ? {} : { avatar }),
+          ...(skillBindings === undefined ? {} : { skillBindings }),
           description: input.description ?? existing?.description ?? "",
           instructions,
           instructionsVersion,
@@ -319,7 +327,18 @@ export const layer: Layer.Layer<BotService, never, SwarmStore.SwarmStore> = Laye
       }),
 
       createGroupRoom: Effect.fn("BotService.createGroupRoom")(function* (input) {
-        for (const botId of input.memberBotIds) {
+        const memberBotIds = [...new Set(input.memberBotIds)];
+        const directBotId = input.directBotId;
+        if (
+          directBotId !== undefined &&
+          (memberBotIds.length !== 1 || memberBotIds[0] !== directBotId)
+        ) {
+          return yield* new SwarmRequestError({
+            code: "invalid_request",
+            message: "A direct Bot room must have exactly one matching Bot.",
+          });
+        }
+        for (const botId of memberBotIds) {
           const bot = yield* getBot(botId);
           if (bot.status !== "active") {
             return yield* new SwarmRequestError({
@@ -327,13 +346,34 @@ export const layer: Layer.Layer<BotService, never, SwarmStore.SwarmStore> = Laye
               message: `Disabled bot '${bot.name}' (${bot.botId}) cannot join a group room.`,
             });
           }
+          if (
+            directBotId === botId &&
+            bot.allowedProjectIds.length &&
+            !bot.allowedProjectIds.includes(input.projectId)
+          ) {
+            return yield* new SwarmRequestError({
+              code: "permission_denied",
+              message: `Project is unavailable for Bot '${bot.name}'.`,
+            });
+          }
+        }
+        const projectKey = `${input.projectId.length}:${input.projectId}`;
+        const roomKey =
+          directBotId === undefined
+            ? NodeCrypto.randomUUID()
+            : `direct:${sha256Text(projectKey + directBotId)}`;
+        const roomId = BotGroupRoomId.make(`room:${roomKey}`);
+        if (directBotId !== undefined) {
+          const existing = yield* store.getGroupRoom(roomId);
+          if (existing) return existing;
         }
         const now = nowIso();
         const room: BotGroupRoom = {
-          roomId: BotGroupRoomId.make(`room:${NodeCrypto.randomUUID()}`),
+          roomId,
           projectId: input.projectId,
           name: input.name,
-          memberBotIds: [...new Set(input.memberBotIds)],
+          memberBotIds,
+          ...(directBotId === undefined ? {} : { directBotId }),
           maxWakesPerTurn: input.maxWakesPerTurn ?? 3,
           createdAt: now,
           updatedAt: now,

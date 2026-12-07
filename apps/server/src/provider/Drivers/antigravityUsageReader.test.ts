@@ -13,7 +13,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { parseRateTable, priceUsage } from "../../usage/usagePricing.ts";
 
-import { makeAntigravityUsageCache, readAntigravityUsage } from "./antigravityUsageReader.ts";
+import {
+  antigravityRateModel,
+  decodeAntigravityUsageCache,
+  encodeAntigravityUsageCache,
+  makeAntigravityUsageCache,
+  readAntigravityUsage,
+} from "./antigravityUsageReader.ts";
 
 const openDatabase = Effect.fn("openDatabase")(function* (filename: string) {
   const context = yield* Layer.build(NodeSqliteClient.layer({ filename }));
@@ -72,6 +78,71 @@ const records = (result: Effect.Success<ReturnType<typeof readAntigravityUsage>>
   result.files.flatMap((file) => file.records);
 
 describe("readAntigravityUsage", () => {
+  it("strips compound routing suffixes without shortening unrelated model slugs", () => {
+    const cases = [
+      ["gemini-4-hydrogen-tiered-high", "gemini-4-hydrogen"],
+      ["gemini-4-neon-a", "gemini-4-neon"],
+      ["gemini-4-neon-b-trial", "gemini-4-neon"],
+      ["gemini-4-hydrogen-xhigh", "gemini-4-hydrogen"],
+      ["gemini-4-hydrogen-tiered-extra-low", "gemini-4-hydrogen"],
+      ["gemini-4", "gemini-4"],
+      ["gemini-4-neon-preview", "gemini-4-neon-preview"],
+      ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite"],
+      ["custom-project-a", "custom-project-a"],
+    ] as const;
+    for (const [model, base] of cases) assert.strictEqual(antigravityRateModel(model), base);
+  });
+
+  it.effect("learns from old cached metadata and keeps unknown numeric IDs readable", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* tempDir;
+      const old = path.join(dir, "old.db");
+      const recent = path.join(dir, "recent.db");
+      yield* seedDatabase(old, (db) =>
+        Effect.gen(function* () {
+          yield* createTables(db);
+          yield* db.run("INSERT INTO gen_metadata VALUES (?, ?)", [
+            0,
+            new Uint8Array(
+              protoBytes(1, [
+                ...protoNumber(3, 1528),
+                ...protoText(21, "Gemini 4 Hydrogen (XHigh)"),
+              ]),
+            ),
+          ]);
+        }),
+      );
+      yield* fs.utimes(old, 1780000000, 1780000000);
+      const cache = makeAntigravityUsageCache();
+      yield* readAntigravityUsage(dir, 0, cache);
+      const stored = yield* encodeAntigravityUsageCache([...cache]);
+      const reloaded = new Map(yield* decodeAntigravityUsageCache(stored));
+      yield* seedDatabase(recent, (db) =>
+        Effect.gen(function* () {
+          yield* createTables(db);
+          for (const [idx, id] of [1528, 1530, 1535].entries()) {
+            yield* db.run("INSERT INTO steps VALUES (?, ?)", [
+              idx,
+              new Uint8Array(protoBytes(9, [...protoNumber(1, id), ...protoNumber(2, 10)])),
+            ]);
+          }
+        }),
+      );
+      yield* fs.utimes(recent, 1780000200, 1780000200);
+      const result = yield* readAntigravityUsage(dir, 1780000100000, reloaded);
+      assert.deepStrictEqual(
+        records(result).map(({ model, rateModel }) => [model, rateModel]),
+        [
+          ["gemini-4-hydrogen-xhigh", "gemini-4-hydrogen"],
+          ["antigravity-model-1530", undefined],
+          ["antigravity-model-1535", undefined],
+        ],
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("learns numeric models from offline metadata and refreshes cached resolutions", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -648,6 +719,8 @@ describe("readAntigravityUsage", () => {
       const cache = makeAntigravityUsageCache();
       const first = yield* readAntigravityUsage(dir, 0, cache);
       assert.strictEqual(records(first).length, 1);
+      const stored = yield* encodeAntigravityUsageCache([...cache]);
+      const reloaded = new Map(yield* decodeAntigravityUsageCache(stored));
 
       const before = yield* Effect.promise(() => NodeFSP.stat(path));
       yield* insert(1, "r-2");
@@ -655,11 +728,45 @@ describe("readAntigravityUsage", () => {
       assert.strictEqual(after.size, before.size);
       assert.strictEqual(after.mtimeMs, before.mtimeMs);
 
-      const next = yield* readAntigravityUsage(dir, 0, cache);
+      const next = yield* readAntigravityUsage(dir, 0, reloaded);
       assert.deepStrictEqual(
         records(next).map((record) => record.dedupeKey),
         ["antigravity:11:r-1", "antigravity:11:r-2"],
       );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("retains valid generation and step rows around damaged metadata", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const dir = yield* tempDir;
+      const file = path.join(dir, "partially-damaged.db");
+      yield* seedDatabase(file, (db) =>
+        Effect.gen(function* () {
+          yield* createTables(db);
+          yield* db.run("INSERT INTO gen_metadata VALUES (?, ?)", [0, new Uint8Array([128])]);
+          yield* db.run("INSERT INTO gen_metadata VALUES (?, ?)", [
+            1,
+            antigravityGeneration("valid"),
+          ]);
+          yield* db.run("INSERT INTO steps VALUES (?, ?)", [
+            2,
+            new Uint8Array(protoBytes(9, [...protoNumber(2, 5), ...protoBytes(11, [255])])),
+          ]);
+          yield* db.run("INSERT INTO steps VALUES (?, ?)", [
+            3,
+            new Uint8Array(protoBytes(9, protoNumber(2, 11))),
+          ]);
+        }),
+      );
+      const cache = makeAntigravityUsageCache();
+      const result = yield* readAntigravityUsage(dir, 0, cache);
+      assert.deepStrictEqual(result.errors, [file]);
+      assert.deepStrictEqual(
+        records(result).map(({ totals }) => totals.uncachedInputTokens),
+        [11, 100],
+      );
+      assert.strictEqual([...cache.values()][0]?.data?.skippedRows, 2);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

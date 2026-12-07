@@ -421,7 +421,9 @@ export const make = Effect.gen(function* () {
             ? (yield* reader.directories(instance, { awaitRefresh: false })).flatMap((entry) =>
                 entry.refreshing ? [] : [entry.dir],
               )
-            : [];
+            : reader.paths
+              ? yield* reader.paths({ instances: [instance], settings })
+              : [];
         requests.push({
           instanceId: instance.instanceId,
           driver: driver.driverKind,

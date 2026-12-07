@@ -3125,11 +3125,13 @@ const make = Effect.gen(function* () {
       const parentNodeId = parentRun.rootNodeId;
       // Enforce Swarm governance when a thread belonging to an active Swarm run delegates dynamically.
       const swarmOpt = yield* Effect.serviceOption(SwarmService.SwarmService);
+      let isSwarmDelegation = false;
       if (Option.isSome(swarmOpt) && !isRetryOfAcceptedDelegation) {
         const activeSwarm = yield* swarmOpt.value
           .findRunByThreadId(scope.thread.threadId)
           .pipe(Effect.orElseSucceed(() => null));
         if (activeSwarm !== null) {
+          isSwarmDelegation = true;
           if (
             activeSwarm.status === "CANCELLING" ||
             activeSwarm.status === "CANCELLED" ||
@@ -3153,90 +3155,105 @@ const make = Effect.gen(function* () {
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
-          // ThreadManagementService.dispatch is the chokepoint for this command
-          // type's own enablement check, using the same command id and its
-          // receipt-replay exemption, so no separate assert runs here.
-          const result = yield* threadManagement
-            .dispatch({
-              type: "delegated_task.request",
-              createdBy: "agent",
-              creationSource: "mcp",
-              commandId,
-              parentThreadId: scope.thread.threadId,
-              parentRunId: parentRun.id,
-              parentNodeId,
-              task: taskPrompt(input),
-              ...(title === undefined ? {} : { title }),
-              modelSelection: target.modelSelection,
-              runtimeMode,
-              interactionMode,
-              ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
-              // Async delegations wake the parent on every child terminal; wait
-              // delegations deliver through the blocking tool call until `awaitTask`
-              // gives up the wait (timeout, cancelled call) and upgrades the wake.
-              completionWake: input.mode === "wait" ? "settled_only" : "always",
-            })
-            .pipe(
-              Effect.mapError((error) =>
-                error._tag === "ThreadManagementProviderInstanceDisabledError"
-                  ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-              ),
-            );
-          const taskEvent = result.storedEvents.find(
-            (stored) =>
-              stored.event.type === "subagent.updated" &&
-              stored.event.payload.origin === "app_owned",
-          );
-          if (taskEvent?.event.type !== "subagent.updated") {
-            return yield* failure(
-              "orchestration_error",
-              "Delegated task command did not produce a task projection.",
-            );
-          }
-          const taskId = taskEvent.event.payload.id;
-          const childThreadId = taskEvent.event.payload.childThreadId;
-          const childRunEvent = result.storedEvents.find(
-            (stored) =>
-              stored.event.type === "run.created" && stored.event.threadId === childThreadId,
-          );
-          if (
-            childThreadId !== null &&
-            childRunEvent?.event.type === "run.created" &&
-            childRunEvent.event.payload.workspacePreparation !== undefined
-          ) {
-            yield* threadLaunch.prepareRun({
-              commandId,
-              threadId: childThreadId,
-              runId: childRunEvent.event.payload.id,
-            });
-          }
-          if (Option.isSome(swarmOpt)) {
-            const matchedProvider = providers.find(
-              (provider) => provider.instanceId === target.modelSelection.instanceId,
-            );
-            yield* swarmOpt.value
-              .recordExternalDelegation({
+          const launch = Effect.gen(function* () {
+            // ThreadManagementService.dispatch is the chokepoint for this command
+            // type's own enablement check, using the same command id and its
+            // receipt-replay exemption, so no separate assert runs here.
+            const result = yield* threadManagement
+              .dispatch({
+                type: "delegated_task.request",
+                createdBy: "agent",
+                creationSource: "mcp",
+                commandId,
                 parentThreadId: scope.thread.threadId,
-                title: title ?? firstLineTitle(input.task) ?? "Delegated Swarm Task",
-                prompt: input.task,
-                providerInstanceId: target.modelSelection.instanceId,
-                driverKind: matchedProvider?.driver ?? (target.modelSelection.instanceId as never),
-                model: target.modelSelection.model,
-                isolation: input.isolation ?? "shared",
-                delegatedTaskId: taskId,
-                childThreadId,
-                childRunId:
-                  childRunEvent?.event.type === "run.created"
-                    ? childRunEvent.event.payload.id
-                    : null,
-                clientRequestId: input.clientRequestId,
+                parentRunId: parentRun.id,
+                parentNodeId,
+                task: taskPrompt(input),
+                ...(title === undefined ? {} : { title }),
+                modelSelection: target.modelSelection,
+                runtimeMode,
+                interactionMode,
+                ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+                // Async delegations wake the parent on every child terminal; wait
+                // delegations deliver through the blocking tool call until `awaitTask`
+                // gives up the wait (timeout, cancelled call) and upgrades the wake.
+                completionWake: input.mode === "wait" ? "settled_only" : "always",
               })
-              .pipe(Effect.ignore);
-          }
+              .pipe(
+                Effect.mapError((error) =>
+                  error._tag === "ThreadManagementProviderInstanceDisabledError"
+                    ? threadManagementFailure(error)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create delegated task: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
+                ),
+              );
+            const taskEvent = result.storedEvents.find(
+              (stored) =>
+                stored.event.type === "subagent.updated" &&
+                stored.event.payload.origin === "app_owned",
+            );
+            if (taskEvent?.event.type !== "subagent.updated") {
+              return yield* failure(
+                "orchestration_error",
+                "Delegated task command did not produce a task projection.",
+              );
+            }
+            const taskId = taskEvent.event.payload.id;
+            const childThreadId = taskEvent.event.payload.childThreadId;
+            const childRunEvent = result.storedEvents.find(
+              (stored) =>
+                stored.event.type === "run.created" && stored.event.threadId === childThreadId,
+            );
+            if (
+              childThreadId !== null &&
+              childRunEvent?.event.type === "run.created" &&
+              childRunEvent.event.payload.workspacePreparation !== undefined
+            ) {
+              yield* threadLaunch.prepareRun({
+                commandId,
+                threadId: childThreadId,
+                runId: childRunEvent.event.payload.id,
+              });
+            }
+            if (Option.isSome(swarmOpt)) {
+              const matchedProvider = providers.find(
+                (provider) => provider.instanceId === target.modelSelection.instanceId,
+              );
+              yield* swarmOpt.value
+                .recordExternalDelegation({
+                  parentThreadId: scope.thread.threadId,
+                  title: title ?? firstLineTitle(input.task) ?? "Delegated Swarm Task",
+                  prompt: input.task,
+                  providerInstanceId: target.modelSelection.instanceId,
+                  driverKind:
+                    matchedProvider?.driver ?? (target.modelSelection.instanceId as never),
+                  model: target.modelSelection.model,
+                  isolation: input.isolation ?? "shared",
+                  delegatedTaskId: taskId,
+                  childThreadId,
+                  childRunId:
+                    childRunEvent?.event.type === "run.created"
+                      ? childRunEvent.event.payload.id
+                      : null,
+                  clientRequestId: input.clientRequestId,
+                })
+                .pipe(Effect.ignore);
+            }
+            return taskId;
+          });
+          const taskId = yield* isSwarmDelegation && Option.isSome(swarmOpt)
+            ? swarmOpt.value
+                .withProviderAdmission(target.modelSelection.instanceId, launch)
+                .pipe(
+                  Effect.mapError((error) =>
+                    error._tag === "SwarmRequestError"
+                      ? failure("provider_unavailable", error.message)
+                      : error,
+                  ),
+                )
+            : launch;
           return yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
             : restore(readTask(scope, taskId, false, true));

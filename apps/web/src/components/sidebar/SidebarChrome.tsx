@@ -51,6 +51,11 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
+const HEADER_GAP = "gap-2";
+const HEADER_END_PADDING = "pr-3";
+const HISTORY_GAP = "gap-0.5";
+const BRAND_INSET = "md:ml-[var(--workspace-titlebar-content-left)]";
+
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
 }: {
@@ -71,7 +76,9 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   return (
     <div
       className={cn(
-        "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-3",
+        "relative flex h-[var(--workspace-topbar-height)] shrink-0 items-center",
+        HEADER_GAP,
+        HEADER_END_PADDING,
         isElectron && "drag-region",
       )}
     >
@@ -83,21 +90,34 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           aria-label={gt`Toggle main sidebar`}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
-        <div className="flex shrink-0 items-center gap-1">
+      <div
+        className={cn(
+          "relative z-10 flex h-8 min-w-0 flex-1 items-center",
+          HEADER_GAP,
+          BRAND_INSET,
+        )}
+      >
+        <div className="flex min-w-0 items-center">
           <SidebarBrand onBackdrop={backdropVariant !== null} />
-          {isElectron ? (
-            <div className="hidden items-center md:flex">
-              <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
-              <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
+          {pillLabel ? (
+            <div className="min-w-0 overflow-hidden">
+              <div className="md:ps-2">
+                <Badge
+                  data-environment-identification="pill"
+                  className="max-w-full"
+                  size="sm"
+                  variant="secondary"
+                >
+                  <span className="truncate">{pillLabel}</span>
+                </Badge>
+              </div>
             </div>
           ) : null}
         </div>
-        {pillLabel ? (
-          <div className="ml-1 flex h-7 items-center">
-            <Badge data-environment-identification="pill" size="sm" variant="secondary">
-              {pillLabel}
-            </Badge>
+        {isElectron ? (
+          <div className={cn("ml-auto hidden shrink-0 items-center md:flex", HISTORY_GAP)}>
+            <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
+            <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
           </div>
         ) : null}
       </div>
@@ -121,12 +141,20 @@ export function SidebarBrandWidthProbe({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none invisible fixed top-0 left-0 flex w-max border-r border-transparent pr-3"
+      className={cn(
+        "pointer-events-none invisible fixed top-0 left-0 hidden w-max border-r border-transparent md:flex",
+        HEADER_END_PADDING,
+      )}
       ref={observeWidth}
     >
-      <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
+      <div className={cn("flex items-center", BRAND_INSET, HEADER_GAP)}>
         <SidebarBrandMark onBackdrop={false} />
-        {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
+        {isElectron ? (
+          <div className={cn("flex", HISTORY_GAP)}>
+            <div className="w-[var(--workspace-titlebar-control-size)]" />
+            <div className="w-[var(--workspace-titlebar-control-size)]" />
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -177,33 +205,40 @@ function HistoryNavigationButton({
 }
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
-  const gt = useGT();
   return (
-    <Link
-      aria-label={gt`Samuel Code home`}
-      className={cn(
-        "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
-        onBackdrop ? "text-white" : "text-foreground",
-      )}
-      to="/"
+    <SharedTooltipTrigger
+      render={
+        <Link
+          aria-label="Samuel Code"
+          className={cn(
+            "hidden h-7 shrink-0 items-center rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex [-webkit-app-region:no-drag]",
+            onBackdrop ? "text-white" : "text-sidebar-foreground",
+          )}
+          to="/"
+        />
+      }
+      label="Samuel Code"
+      side="bottom"
     >
       <SidebarBrandMark onBackdrop={onBackdrop} />
-    </Link>
+    </SharedTooltipTrigger>
   );
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <SamuelWordmark aria-label="Samuel Code" className="h-[1cap] w-auto shrink-0" />
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold tracking-tight">
       <span
         className={cn(
-          "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
+          "grid size-5 place-items-center rounded-md border bg-linear-to-br",
+          onBackdrop
+            ? "border-white/25 from-white/20 to-white/5"
+            : "border-sidebar-border from-sidebar-control-surface to-sidebar",
         )}
       >
-        {"Samuel Code"}
+        <SamuelWordmark aria-hidden="true" className="h-3 w-auto" />
       </span>
+      Samuel
     </span>
   );
 }

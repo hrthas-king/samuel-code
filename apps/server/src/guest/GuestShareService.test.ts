@@ -149,7 +149,9 @@ const layerTest = GuestShareService.layer.pipe(
     ),
   ),
   Layer.provide(layerProviders),
-  Layer.provideMerge(ServerSettings.layerTest({ guestSharingEnabled: true })),
+  Layer.provideMerge(
+    ServerSettings.layerTest({ guestSharingEnabled: true, strictLocalHarnessMode: false }),
+  ),
   Layer.provide(layerConnect),
   Layer.provideMerge(layerAnalytics),
   Layer.provide(ServerSecretStore.layer),
@@ -184,6 +186,21 @@ const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
   return { orchestrator, guestShares, credential };
 });
 const shareThread = shareThreadFor(threadId);
+
+it.effect("strict local mode blocks submissions through a previously opened guest link", () =>
+  Effect.gen(function* () {
+    const { guestShares, credential } = yield* shareThread;
+    const { token, shareId } = yield* guestShares.redeem({ credential, name: "Sam" });
+    const settings = yield* ServerSettings.ServerSettingsService;
+    yield* settings.updateSettings({ strictLocalHarnessMode: true });
+    const submitted = yield* Effect.result(
+      guestShares.submit(token, { shareId, text: "Review" }, []),
+    );
+    assert.strictEqual(submitted._tag, "Failure");
+    if (submitted._tag === "Failure")
+      assert.strictEqual(submitted.failure.reason, "strict_local_harness");
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("spends an invite once and ends the guest stream when the owner stops sharing", () =>
   Effect.gen(function* () {

@@ -42,6 +42,7 @@ export function notifyThemeSaveFailure(): void {
 function useThemeCards() {
   const customThemes = useCustomThemes();
   const environmentThemes = useEnvironmentThemeDefinitions();
+  const messages = useMessages();
   const seen = new Set<string>();
   return [
     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
@@ -51,7 +52,7 @@ function useThemeCards() {
         seen.add(definition.id);
         return true;
       })
-      .map(getThemeCardDefinition),
+      .map((theme) => getThemeCardDefinition(theme, messages)),
   ];
 }
 

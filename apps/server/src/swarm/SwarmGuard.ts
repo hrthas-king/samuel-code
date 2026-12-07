@@ -8,6 +8,8 @@ import * as NodePath from "node:path";
 import {
   type BotId,
   type BotMemoryEntry,
+  type OrchestrationV2ProviderFailure,
+  type OrchestrationV2ProviderRetry,
   type SwarmApprovalRequest,
   type SwarmLimits,
   type SwarmPermissions,
@@ -116,6 +118,7 @@ export function countOccupiedWorkerSlots(tasks: ReadonlyArray<SwarmTaskNode>): n
 export function selectDispatchableTasks(
   tasks: ReadonlyArray<SwarmTaskNode>,
   limits: SwarmLimits,
+  canDispatch: (task: SwarmTaskNode) => boolean = () => true,
 ): ReadonlyArray<SwarmTaskNode> {
   const completedIds = new Set(
     tasks.filter((task) => task.status === "COMPLETED").map((task) => task.taskId),
@@ -127,9 +130,26 @@ export function selectDispatchableTasks(
   const ready = tasks.filter(
     (task) =>
       (task.status === "PENDING" || task.status === "READY" || task.status === "RETRYING") &&
-      task.dependencies.every((depId) => completedIds.has(depId)),
+      task.dependencies.every((depId) => completedIds.has(depId)) &&
+      canDispatch(task),
   );
   return ready.slice(0, availableSlots);
+}
+
+export function providerRateLimitDelayMs(
+  failure: OrchestrationV2ProviderFailure,
+  retry: OrchestrationV2ProviderRetry | undefined,
+  nowMs: number,
+  retryCount: number,
+): number | null {
+  if (failure.class !== "usage_limit" && failure.code !== "429") return null;
+  const reportedAt = failure.resetAt == null ? nowMs : Date.parse(failure.resetAt);
+  const exponentialDelay = 2_000 * 2 ** Math.min(retryCount, 5);
+  return Math.max(
+    exponentialDelay,
+    Number.isFinite(reportedAt) ? reportedAt - nowMs : 0,
+    retry?.retryDelayMs ?? 0,
+  );
 }
 
 function normalizeRelativePath(rawPath: string): string {

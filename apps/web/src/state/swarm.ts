@@ -20,6 +20,12 @@ export const botsSetStatusCommand = createEnvironmentRpcCommand(connectionAtomRu
   label: "environment-data:bots:setStatus",
   tag: WS_METHODS.botsSetStatus,
 });
+export const botContextSourcesQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:bots:context-sources",
+  tag: WS_METHODS.botContextSources,
+  staleTimeMs: 5_000,
+  idleTtlMs: 60_000,
+});
 
 export const botMemoryListQuery = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:bot-memory:list",

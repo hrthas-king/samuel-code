@@ -90,6 +90,8 @@ const GUEST_ACCESS_MESSAGES = {
   too_large: "Attached files can total up to 10 MB per message.",
   unsupported_file: "This file cannot be attached. Images must be PNG, JPEG, GIF, or WebP.",
   files_busy: GUEST_FAILURE.filesBusy,
+  strict_local_harness:
+    "Strict local Harness mode lets only the owner submit work to their subscription.",
 } as const;
 
 /** What a guest is told. The message comes from `reason`, never from a cause. */
@@ -109,6 +111,7 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "too_large",
       "unsupported_file",
       "files_busy",
+      "strict_local_harness",
     ]),
   },
 ) {
@@ -298,6 +301,10 @@ const make = Effect.gen(function* () {
     Effect.map((settings) => settings.guestSharingEnabled),
     Effect.orElseSucceed(() => false),
   );
+  const strictLocalHarnessMode = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.strictLocalHarnessMode),
+    Effect.orElseSucceed(() => true),
+  );
 
   const dispatchGuestCommand = (
     command: Parameters<Orchestrator.OrchestratorV2["Service"]["dispatch"]>[0],
@@ -468,6 +475,9 @@ const make = Effect.gen(function* () {
     uploads: ReadonlyArray<GuestUpload>,
   ) {
     const { thread, share } = yield* authorize(session, "session");
+    if (yield* strictLocalHarnessMode) {
+      return yield* new GuestShareAccessError({ reason: "strict_local_harness" });
+    }
     if (request.shareId !== share.id) {
       return yield* new GuestShareAccessError({ reason: "stale_page" });
     }

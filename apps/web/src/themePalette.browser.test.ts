@@ -2,7 +2,7 @@ import { converter } from "culori/fn";
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
-import { getStandardPaintedThemeColors } from "./themePalette";
+import { applyThemePalette, getStandardPaintedThemeColors } from "./themePalette";
 
 const toRgb = converter("rgb");
 
@@ -48,4 +48,19 @@ describe("standard painted theme colors", () => {
       root.classList.remove("dark");
     }
   });
+});
+
+it.each([
+  ["obsidian", "dark", [9, 9, 11], [14, 14, 17]],
+  ["warm-alabaster", "light", [238, 233, 223], [231, 225, 213]],
+] as const)("paints the canvas and sidebar for %s", (theme, appearance, canvas, sidebar) => {
+  const root = document.documentElement;
+  try {
+    applyThemePalette(theme, appearance);
+    expect(root.dataset.themeId).toBe(theme);
+    expect(paintedChannels("--background").map(Math.round)).toEqual(canvas);
+    expect(paintedChannels("--sidebar").map(Math.round)).toEqual(sidebar);
+  } finally {
+    applyThemePalette("system", "light");
+  }
 });

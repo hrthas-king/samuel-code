@@ -563,6 +563,12 @@ export const ServerProcessDiagnosticsEntry = Schema.Struct({
 });
 export type ServerProcessDiagnosticsEntry = typeof ServerProcessDiagnosticsEntry.Type;
 
+const HarnessDiagnostic = Schema.Struct({
+  instanceId: ProviderInstanceId,
+  invocation: Schema.Literals(["cli", "acp", "sdk", "managed", "service", "unknown"]),
+  executablePath: Schema.NullOr(TrimmedNonEmptyString),
+});
+
 export const ServerProcessDiagnosticsResult = Schema.Struct({
   serverPid: PositiveInt,
   readAt: Schema.DateTimeUtc,
@@ -570,6 +576,7 @@ export const ServerProcessDiagnosticsResult = Schema.Struct({
   totalRssBytes: NonNegativeInt,
   totalCpuPercent: Schema.Number,
   processes: Schema.Array(ServerProcessDiagnosticsEntry),
+  harnesses: Schema.optionalKey(Schema.Array(HarnessDiagnostic)),
   error: Schema.Option(
     Schema.Struct({
       message: TrimmedNonEmptyString,

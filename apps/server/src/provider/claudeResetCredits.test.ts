@@ -130,6 +130,27 @@ describe("claudeResetCreditsToContract", () => {
 });
 
 effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
+  it.effect("strict local mode skips the direct usage request and credit redemption", () =>
+    Effect.gen(function* () {
+      const { configDir, accountConfigPath } = yield* writeLogin;
+      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0", true);
+      expect(credits).toBeUndefined();
+      const result = yield* Effect.result(
+        ClaudeResetCredits.consumeClaudeResetCredit({
+          configDir,
+          accountConfigPath,
+          version: "2.1.0",
+          grantId: "grant_a",
+          requestId: "123e4567-e89b-42d3-a456-426614174000",
+          strictLocalHarnessMode: true,
+        }),
+      );
+      expect(result).toMatchObject({ _tag: "Failure", failure: { reason: "strictLocalHarness" } });
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HttpClient.HttpClient, refuseRequests),
+    ),
+  );
   it.effect("reads the grants with the CLI's request", () =>
     Effect.gen(function* () {
       const { configDir } = yield* writeLogin;
@@ -149,7 +170,11 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
           ),
         );
       });
-      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
+      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(
+        configDir,
+        "2.1.0",
+        false,
+      ).pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provideService(HttpClient.HttpClient, client),
       );
@@ -160,11 +185,19 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
   it.effect("reads nothing from keychain logins or failed requests", () =>
     Effect.gen(function* () {
       const { configDir } = yield* writeLogin;
-      const darwin = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
+      const darwin = yield* ClaudeResetCredits.readClaudeResetCredits(
+        configDir,
+        "2.1.0",
+        false,
+      ).pipe(
         Effect.provideService(HostProcess.Platform, "darwin"),
         Effect.provideService(HttpClient.HttpClient, refuseRequests),
       );
-      const limited = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
+      const limited = yield* ClaudeResetCredits.readClaudeResetCredits(
+        configDir,
+        "2.1.0",
+        false,
+      ).pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provideService(HttpClient.HttpClient, respond(429, {})),
       );

@@ -149,8 +149,20 @@ export const make = Effect.gen(function* () {
   const readSource = Effect.fn("UsageLimitSources.readSource")(function* (
     id: UsageLimitSourceId,
     config: UsageLimitSourceConfig,
+    strictLocalHarnessMode: boolean,
   ) {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    if (strictLocalHarnessMode) {
+      return {
+        id,
+        kind: config.kind,
+        label: sourceLabel(id, config),
+        checkedAt,
+        accounts: [],
+        blockedReason: "strict_local_harness" as const,
+        error: "Strict local Harness mode blocks external quota sources.",
+      };
+    }
     const url = URL.parse(config.url);
     const base = {
       id,
@@ -230,7 +242,8 @@ export const make = Effect.gen(function* () {
     );
     const snapshots = yield* Effect.forEach(
       entries,
-      ([id, config]) => readSource(id as UsageLimitSourceId, config),
+      ([id, config]) =>
+        readSource(id as UsageLimitSourceId, config, settings?.strictLocalHarnessMode !== false),
       { concurrency: "unbounded" },
     );
     yield* publish(keepLastGoodReadings(yield* Ref.get(stateRef), snapshots));
@@ -243,6 +256,11 @@ export const make = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(() => new UsageLimitSourceError({ detail: "Could not read hub settings." })),
     );
+    if (settings.strictLocalHarnessMode) {
+      return yield* new UsageLimitSourceError({
+        detail: "Strict local Harness mode blocks external quota sources.",
+      });
+    }
     const config = settings.usageLimitSources[input.sourceId];
     if (!config?.enabled || config.kind !== "cliproxy") {
       return yield* new UsageLimitSourceError({
@@ -259,14 +277,16 @@ export const make = Effect.gen(function* () {
       input.creditId,
     );
     // A redemption changes the reading, so a refused re-read must not bring back the one before it.
-    const snapshot = yield* readSource(input.sourceId, config);
+    const snapshot = yield* readSource(input.sourceId, config, false);
     const previous = yield* Ref.get(stateRef);
     yield* publish(previous.map((source) => (source.id === input.sourceId ? snapshot : source)));
     return result;
   }, refreshLock.withPermits(1));
 
   yield* settingsService.streamChanges.pipe(
-    Stream.map((settings) => settings.usageLimitSources),
+    Stream.map(
+      (settings) => [settings.strictLocalHarnessMode, settings.usageLimitSources] as const,
+    ),
     Stream.changes,
     Stream.runForEach(() => refresh),
     Effect.forkScoped,

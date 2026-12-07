@@ -692,6 +692,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           },
         };
         const saved = yield* serverSettings.updateSettings({
+          strictLocalHarnessMode: false,
           usageModelAliases,
           usageLimitSources,
         });
@@ -1559,6 +1560,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const store = yield* ServerSecretStore.ServerSecretStore;
         const instanceId = ProviderInstanceId.make("antigravity_secrets");
         const saved = yield* service.updateSettings({
+          strictLocalHarnessMode: false,
           providerInstances: {
             [instanceId]: {
               driver: ProviderDriverKind.make("antigravity"),
@@ -1883,6 +1885,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const quota = UsageLimitSourceId.make("quota");
         const router = ProviderInstanceId.make("openrouter");
         const withUsage = yield* serverSettings.updateSettings({
+          strictLocalHarnessMode: false,
           cloudSpeechCredentials: { openai: usageReference, xai: "literal-fixture" },
           textGenerators: {
             [router]: {
@@ -2034,6 +2037,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         readonly baseUrl: string;
         readonly secret: SettingsSecretValue;
       }) => ({
+        strictLocalHarnessMode: false,
         providerInstances: {
           [openCode]: {
             driver: ProviderDriverKind.make("opencode"),
@@ -2167,6 +2171,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         },
       }).pipe(Effect.flatMap(service.updateSettings));
       yield* service.updateSettings({
+        strictLocalHarnessMode: false,
         providerInstances: {
           [instanceId]: {
             driver: ProviderDriverKind.make("antigravity"),

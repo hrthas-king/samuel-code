@@ -144,6 +144,7 @@ import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as BotService from "./swarm/BotService.ts";
+import * as BotContext from "./swarm/BotContextService.ts";
 import * as SwarmService from "./swarm/SwarmService.ts";
 import * as SwarmExtensionsService from "./swarm/SwarmExtensionsService.ts";
 import * as SwarmRuntime from "./swarm/SwarmRuntime.ts";
@@ -1542,6 +1543,7 @@ export const layerWsRpc = (
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       const botService = yield* BotService.BotService;
+      const botContext = yield* BotContext.BotContextService;
       const swarmService = yield* SwarmService.SwarmService;
       const swarmExtensions = yield* SwarmExtensionsService.SwarmExtensionsService;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -3971,6 +3973,7 @@ export const layerWsRpc = (
         [WS_METHODS.botsGet]: (input) => botService.getBot(input.botId),
         [WS_METHODS.botsUpsert]: (input) => botService.upsertBot(input),
         [WS_METHODS.botsSetStatus]: (input) => botService.setBotStatus(input),
+        [WS_METHODS.botContextSources]: (input) => botContext.sources(input),
         [WS_METHODS.botMemoryList]: (input) =>
           botService.listMemories(input).pipe(Effect.map((entries) => ({ entries }))),
         [WS_METHODS.botMemoryUpsert]: (input) => botService.upsertMemory(input),

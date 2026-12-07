@@ -116,6 +116,16 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const host = yield* ProviderHost.ProviderHost;
+    const strictLocalHarnessMode = host.settings.get.pipe(
+      Effect.map((settings) => settings.strictLocalHarnessMode),
+      Effect.orElseSucceed(() => true),
+    );
+    const readResetCredits = (directory: string, version: string) =>
+      strictLocalHarnessMode.pipe(
+        Effect.flatMap((strict) =>
+          ClaudeResetCredits.readClaudeResetCredits(directory, version, strict),
+        ),
+      );
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
     const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -309,9 +319,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               (version) =>
                 usageAccess.pipe(
                   Effect.flatMap((allowed) =>
-                    allowed
-                      ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
-                      : Effect.undefined,
+                    allowed ? readResetCredits(configDir, version) : Effect.undefined,
                   ),
                   Effect.provideService(HttpClient.HttpClient, httpClient),
                   Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -386,7 +394,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
       const resetCredits =
         usesSavedOAuth && !usageLimits.unavailable && version && (yield* usageAccess)
-          ? yield* ClaudeResetCredits.readClaudeResetCredits(configDir, version)
+          ? yield* readResetCredits(configDir, version)
           : undefined;
       return {
         usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
@@ -465,13 +473,18 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         return yield* resetCreditCoordinator.redeem(
           configDir,
           (requestId) =>
-            ClaudeResetCredits.consumeClaudeResetCredit({
-              configDir,
-              accountConfigPath,
-              version,
-              grantId,
-              requestId,
-            }),
+            strictLocalHarnessMode.pipe(
+              Effect.flatMap((strict) =>
+                ClaudeResetCredits.consumeClaudeResetCredit({
+                  configDir,
+                  accountConfigPath,
+                  version,
+                  grantId,
+                  requestId,
+                  strictLocalHarnessMode: strict,
+                }),
+              ),
+            ),
           ClaudeResetCredits.isSettledClaudeResetCreditFailure,
         );
       },

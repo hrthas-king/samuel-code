@@ -1,4 +1,14 @@
-export const BUILT_IN_THEME_IDS = ["t3-chat", "grove", "ocean", "ember", "iris"] as const;
+export const BUILT_IN_THEME_IDS = [
+  "t3-chat",
+  "grove",
+  "ocean",
+  "ember",
+  "iris",
+  "obsidian",
+  "warm-charcoal",
+  "daylight-crystal",
+  "warm-alabaster",
+] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "samuel";
 
@@ -918,12 +928,167 @@ export const IRIS_THEME: ThemeDefinition = {
   sidebarArtwork: true,
 };
 
+function layeredThemeColors(
+  appearance: ThemeAppearance,
+  palette: Pick<
+    ThemeColors,
+    | "canvas"
+    | "chrome"
+    | "surface"
+    | "surfaceRaised"
+    | "surfaceOverlay"
+    | "text"
+    | "textMuted"
+    | "border"
+    | "input"
+    | "accent"
+    | "accentForeground"
+    | "messageActionHover"
+    | "sidebarRowHover"
+    | "sidebarRowActive"
+  >,
+): ThemeColors {
+  return {
+    ...(appearance === "dark" ? SAMUEL_CODE_DARK_THEME_COLORS : SAMUEL_CODE_LIGHT_THEME_COLORS),
+    ...(appearance === "light"
+      ? { warning: "#825011", warningForeground: "#774719", error: "#a92632" }
+      : { error: "#ff7079" }),
+    ...palette,
+    toolbar: palette.chrome,
+    toolbarForeground: palette.text,
+    toolbarBorder: palette.border,
+    toolbarControl: palette.surfaceRaised,
+    toolbarControlForeground: palette.text,
+    toolbarControlHover: palette.sidebarRowHover,
+    focus: palette.accent,
+    secondary: palette.surfaceRaised,
+    secondaryForeground: palette.text,
+    muted: palette.sidebarRowHover,
+    mutedForeground: palette.textMuted,
+    placeholder: palette.textMuted,
+    secondaryLabel: palette.textMuted,
+    iconMuted: palette.textMuted,
+    accentSurface: palette.sidebarRowActive,
+    accentSurfaceForeground: palette.text,
+    messageSurface: palette.sidebarRowActive,
+    messageForeground: palette.text,
+    messageAction: palette.accent,
+    messageActionForeground: palette.accentForeground,
+    codeBackground: palette.surfaceRaised,
+    codeForeground: palette.text,
+    sidebar: palette.chrome,
+    sidebarForeground: palette.text,
+    sidebarMutedForeground: palette.textMuted,
+    sidebarControlSurface: palette.surfaceRaised,
+    sidebarRowSelected: palette.sidebarRowActive,
+    sidebarBorder: palette.border,
+    terminalBackground: palette.canvas,
+    terminalForeground: palette.text,
+    terminalCursor: palette.accent,
+    terminalSelection: palette.sidebarRowActive,
+    terminalScrollbar: palette.input,
+    terminalScrollbarHover: palette.textMuted,
+  };
+}
+
+const OBSIDIAN_THEME: ThemeDefinition = {
+  id: "obsidian",
+  label: "Obsidian",
+  appearance: "dark",
+  colors: layeredThemeColors("dark", {
+    canvas: "#09090b",
+    chrome: "#0e0e11",
+    surface: "#141418",
+    surfaceRaised: "#1b1b21",
+    surfaceOverlay: "#222229",
+    text: "#f3f3f5",
+    textMuted: "#a8a8b3",
+    border: "#34343d",
+    input: "#71717f",
+    accent: "#b4c7f6",
+    accentForeground: "#141828",
+    messageActionHover: "#d0dbfc",
+    sidebarRowHover: "#1d1d23",
+    sidebarRowActive: "#2a2a34",
+  }),
+};
+
+const WARM_CHARCOAL_THEME: ThemeDefinition = {
+  id: "warm-charcoal",
+  label: "Warm Charcoal",
+  appearance: "dark",
+  colors: layeredThemeColors("dark", {
+    canvas: "#10100f",
+    chrome: "#151513",
+    surface: "#1c1c19",
+    surfaceRaised: "#232320",
+    surfaceOverlay: "#2b2b25",
+    text: "#f3f1ea",
+    textMuted: "#b6b2a4",
+    border: "#3e3d35",
+    input: "#827f68",
+    accent: "#d5be91",
+    accentForeground: "#211b12",
+    messageActionHover: "#e7d3ad",
+    sidebarRowHover: "#26251f",
+    sidebarRowActive: "#333125",
+  }),
+};
+
+const DAYLIGHT_CRYSTAL_THEME: ThemeDefinition = {
+  id: "daylight-crystal",
+  label: "Daylight Crystal",
+  appearance: "light",
+  colors: layeredThemeColors("light", {
+    canvas: "#edf2f7",
+    chrome: "#e6ecf4",
+    surface: "#f6f8fc",
+    surfaceRaised: "#ffffff",
+    surfaceOverlay: "#ffffff",
+    text: "#172434",
+    textMuted: "#46566b",
+    border: "#c7d1df",
+    input: "#758499",
+    accent: "#2c5186",
+    accentForeground: "#ffffff",
+    messageActionHover: "#23436f",
+    sidebarRowHover: "#dde5ee",
+    sidebarRowActive: "#d4dfec",
+  }),
+};
+
+const WARM_ALABASTER_THEME: ThemeDefinition = {
+  id: "warm-alabaster",
+  label: "Warm Alabaster",
+  appearance: "light",
+  colors: layeredThemeColors("light", {
+    canvas: "#eee9df",
+    chrome: "#e7e1d5",
+    surface: "#f7f4ee",
+    surfaceRaised: "#fcfbf8",
+    surfaceOverlay: "#fffdf9",
+    text: "#2a251e",
+    textMuted: "#5f5446",
+    border: "#cfc5b5",
+    input: "#827260",
+    accent: "#6a4c2f",
+    accentForeground: "#fffdf9",
+    messageActionHover: "#503923",
+    sidebarRowHover: "#ded6c8",
+    sidebarRowActive: "#d9cdbb",
+  }),
+};
+
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
   SAMUEL_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,
   EMBER_THEME,
   IRIS_THEME,
+  OBSIDIAN_THEME,
+  WARM_CHARCOAL_THEME,
+  DAYLIGHT_CRYSTAL_THEME,
+  WARM_ALABASTER_THEME,
 ];
 
 export function getThemeColorsForAppearance(

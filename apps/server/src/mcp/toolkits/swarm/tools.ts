@@ -20,14 +20,15 @@ import * as Schema from "effect/Schema";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as BotService from "../../../swarm/BotService.ts";
+import * as BotContext from "../../../swarm/BotContextService.ts";
 import * as SwarmService from "../../../swarm/SwarmService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
-export const SWARM_READ_ACTIONS = ["list", "status", "bot_list"] as const;
+export const SWARM_READ_ACTIONS = ["list", "status", "bot_list", "bot_context"] as const;
 
 const SwarmTool = Tool.make("samuel_swarm", {
   description:
-    "Manage Samuel Bots and cross-Harness Swarm runs. Actions: list, status, create, add_task, dispatch, review, cancel, request_approval, decide_approval, handoff, bot_list, bot_upsert, bot_status.",
+    "Manage Samuel Bots and cross-Harness Swarm runs. Actions: list, status, create, add_task, dispatch, review, cancel, request_approval, decide_approval, handoff, bot_list, bot_context, bot_upsert, bot_status.",
   parameters: Schema.Struct({
     action: Schema.Literals([
       ...SWARM_READ_ACTIONS,
@@ -91,6 +92,7 @@ const SwarmTool = Tool.make("samuel_swarm", {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     BotService.BotService,
+    BotContext.BotContextService,
     SwarmService.SwarmService,
   ],
 })

@@ -119,6 +119,7 @@ export const UsageLimitSourceSnapshot = Schema.Struct({
   quotaAccounts: Schema.optional(ForwardCompatibleArray(HttpQuotaAccount)),
   /** Hub provider names of enabled accounts that Samuel cannot read. */
   unreadProviders: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  blockedReason: Schema.optionalKey(Schema.Literal("strict_local_harness")),
   error: Schema.optional(TrimmedNonEmptyString),
 });
 export type UsageLimitSourceSnapshot = typeof UsageLimitSourceSnapshot.Type;

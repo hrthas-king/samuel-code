@@ -46,7 +46,17 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     enabled,
     config,
     environment: yield* mergeProviderInstanceEnvironment(input.environment),
-  });
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ProviderDriverError({
+          driver: DRIVER,
+          instanceId,
+          detail: cause.detail,
+          cause,
+        }),
+    ),
+  );
   const continuationIdentity = codexContinuationIdentity(runtime.homeLayout);
   const stamp = withInstanceIdentity({
     instanceId,
@@ -73,6 +83,10 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const check = Effect.gen(function* () {
     const base = yield* pending;
     if (!enabled) return base;
+    const allowed = yield* runtime.auth.ensureManagedAuthAllowed.pipe(Effect.result);
+    if (allowed._tag === "Failure") {
+      return { ...base, status: "disabled" as const, message: allowed.failure.detail, models: [] };
+    }
     const executable = yield* runtime.installation.resolve().pipe(Effect.option);
     if (Option.isNone(executable))
       return {
@@ -219,7 +233,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     resolveMaintenance: () => Effect.succeed({ provider: DRIVER, packageName: null, update: null }),
     getSettings: host.settings.get,
     streamSettings: host.settings.changes,
-    haveSettingsChanged: () => false,
+    haveSettingsChanged: (before, after) =>
+      before.strictLocalHarnessMode !== after.strictLocalHarnessMode,
     initialSnapshot: () => pending,
     checkProvider: check,
   }).pipe(

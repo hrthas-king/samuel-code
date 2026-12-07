@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { rankProvidersByMetric } from "./usageProviders";
+import { providersWithUsage, rankProvidersByMetric } from "./usageProviders";
+
+it("keeps unpriced Antigravity usage in the cost view", () => {
+  const totals = [{ provider: "antigravity", costUsd: 0, totalTokens: 107 }] as const;
+  expect(rankProvidersByMetric(providersWithUsage(totals), totals, "cost")).toEqual([
+    "antigravity",
+  ]);
+});
 
 describe("rankProvidersByMetric", () => {
   it("ranks by the selected metric, highest first", () => {

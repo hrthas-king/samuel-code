@@ -61,6 +61,7 @@ const ClaimResponse = Schema.Struct({
 });
 
 const RESET_CREDIT_FAILURES = {
+  strictLocalHarness: "Strict local Harness mode blocks Claude's direct reset-credit requests.",
   malformedCredit: "Claude returned a malformed reset credit.",
   loginUnreadable: "Claude could not read its login.",
   accountUnreadable: "Claude could not read its account.",
@@ -208,7 +209,8 @@ const withClaudeHeaders = (token: string, version: string) =>
   });
 
 export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
-  function* (configDir: string, version: string) {
+  function* (configDir: string, version: string, strictLocalHarnessMode: boolean) {
+    if (strictLocalHarnessMode) return undefined;
     const token = yield* readAccessToken(configDir);
     if (!token) return undefined;
     const client = yield* HttpClient.HttpClient;
@@ -263,7 +265,11 @@ export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(fu
   readonly version: string;
   readonly grantId: string;
   readonly requestId: string;
+  readonly strictLocalHarnessMode?: boolean;
 }) {
+  if (input.strictLocalHarnessMode === true) {
+    return yield* new ClaudeResetCreditError({ reason: "strictLocalHarness" });
+  }
   if (!GRANT_ID.test(input.grantId) || !REQUEST_ID.test(input.requestId)) {
     return yield* new ClaudeResetCreditError({ reason: "malformedCredit" });
   }

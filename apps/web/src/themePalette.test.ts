@@ -17,6 +17,7 @@ import {
   getStoredCustomThemeCollection,
   invalidateCustomThemes,
   installCustomTheme,
+  isReservedThemeId,
   parseThemeFile,
   parseThemeHalves,
   publishedThemeDefinitions,
@@ -64,6 +65,44 @@ function contrastRatio(first: string, second: string): number {
   const darker = Math.min(luminance(first), luminance(second));
   return (lighter + 0.05) / (darker + 0.05);
 }
+
+describe("layered built-in themes", () => {
+  it.each([
+    ["obsidian", "dark", "#09090b"],
+    ["warm-charcoal", "dark", "#10100f"],
+    ["daylight-crystal", "light", "#edf2f7"],
+    ["warm-alabaster", "light", "#eee9df"],
+  ] as const)("reserves %s and keeps text and controls legible", (id, appearance, canvas) => {
+    const theme = getThemeDefinition(id)!;
+    expect(isReservedThemeId(id)).toBe(true);
+    expect(getThemeModes(theme)).toEqual([appearance]);
+    const colors = getThemeColorsForMode(theme, appearance)!;
+    expect(colors.canvas).toBe(canvas);
+    for (const surface of [
+      colors.canvas,
+      colors.chrome,
+      colors.surface,
+      colors.surfaceRaised,
+      colors.surfaceOverlay,
+    ]) {
+      expect(contrastRatio(colors.text, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.textMuted, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.focus, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(colors.input, surface)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(colors.warning, surface)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.error, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(colors.messageForeground, colors.messageSurface)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+    expect(
+      contrastRatio(colors.messageActionForeground, colors.messageAction),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(colors.sidebarForeground, colors.sidebarRowSelected),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 describe("theme files", () => {
   it("gives non-Latin theme names distinct stable ids", () => {

@@ -1,0 +1,481 @@
+import { useAtomValue } from "@effect/atom-react";
+import type {
+  BotAvatarColor,
+  BotAvatarShape,
+  BotAvatarStyle,
+  BotDefinition,
+  BotMemoryScope,
+  BotRole,
+  BotSkillBinding,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ProviderOptionSelection,
+  ServerProvider,
+} from "@samuel/contracts";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { BrainIcon, UserRoundIcon, XIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { botsSetStatusCommand, botsUpsertCommand } from "../../state/swarm";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { Input } from "../ui/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { ScrollArea } from "../ui/scroll-area";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Sheet, SheetPopup, SheetTitle } from "../ui/sheet";
+import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
+import { BotAvatar, BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, DEFAULT_BOT_AVATAR } from "./BotAvatar";
+import { BotContextPanel, type BotWorkspaceProject } from "./BotContextPanel";
+import { BotField, BotModelBinding, BOT_ROLES, defaultBotModel } from "./BotIdentityFields";
+
+const COLOR_NAMES = {
+  slate: msg("Slate"),
+  indigo: msg("Indigo"),
+  teal: msg("Teal"),
+  amber: msg("Amber"),
+  rose: msg("Rose"),
+  plum: msg("Plum"),
+  blue: msg("Blue"),
+} satisfies Record<BotAvatarColor, unknown>;
+const SHAPE_NAMES = {
+  hexagon: msg("Hexagon"),
+  drop: msg("Drop"),
+  capsule: msg("Capsule"),
+  diamond: msg("Diamond"),
+} satisfies Record<BotAvatarShape, unknown>;
+
+function AvatarPicker({
+  avatar,
+  canEdit,
+  onChange,
+}: {
+  readonly avatar: BotAvatarStyle;
+  readonly canEdit: boolean;
+  readonly onChange: (avatar: BotAvatarStyle) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={gt`Change Bot avatar`}
+            size="icon-lg"
+            variant="ghost"
+            disabled={!canEdit}
+          />
+        }
+      >
+        <BotAvatar avatar={avatar} className="size-9" />
+      </PopoverTrigger>
+      <PopoverPopup className="w-fit" align="start">
+        <div className="space-y-2 p-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Avatar color</T>
+          </p>
+          <div className="flex flex-wrap gap-1">
+            {BOT_AVATAR_COLORS.map((color) => (
+              <Button
+                key={color}
+                aria-label={m(COLOR_NAMES[color])}
+                aria-pressed={avatar.color === color}
+                size="icon-sm"
+                variant={avatar.color === color ? "secondary" : "ghost"}
+                onClick={() => onChange({ ...avatar, color })}
+              >
+                <BotAvatar avatar={{ ...avatar, color }} className="size-5" />
+              </Button>
+            ))}
+          </div>
+          <p className="text-xs font-medium text-muted-foreground">
+            <T>Avatar shape</T>
+          </p>
+          <div className="flex gap-1">
+            {BOT_AVATAR_SHAPES.map((shape) => (
+              <Button
+                key={shape}
+                aria-label={m(SHAPE_NAMES[shape])}
+                aria-pressed={avatar.shape === shape}
+                size="icon-sm"
+                variant={avatar.shape === shape ? "secondary" : "ghost"}
+                onClick={() => onChange({ ...avatar, shape })}
+              >
+                <BotAvatar avatar={{ ...avatar, shape }} className="size-5" />
+              </Button>
+            ))}
+          </div>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function initialBinding(bot: BotDefinition | undefined) {
+  return {
+    name: bot?.name ?? "",
+    groupName: bot?.groupName ?? "",
+    description: bot?.description ?? "",
+    instructions: bot?.instructions ?? "",
+    role: bot?.role ?? ("worker" as const),
+    avatar: bot?.avatar ?? DEFAULT_BOT_AVATAR,
+    provider: bot?.defaultBinding.providerInstanceId ?? null,
+    model: bot?.defaultBinding.model ?? null,
+    options: bot?.defaultBinding.options ?? ([] as readonly ProviderOptionSelection[]),
+    projectIds: bot?.allowedProjectIds ?? ([] as readonly ProjectId[]),
+    writablePaths: bot?.writablePaths.join(", ") ?? "",
+    note: "",
+    memoryScopes:
+      bot?.memoryScopes ?? (["bot_private", "project_shared"] as readonly BotMemoryScope[]),
+    skillBindings: bot?.skillBindings ?? ([] as readonly BotSkillBinding[]),
+  };
+}
+
+export function BotInspector({
+  bot,
+  open,
+  onClose,
+  environmentId,
+  providers,
+  projects,
+  groupNames,
+  onSaved,
+}: {
+  readonly bot: BotDefinition | undefined;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly environmentId: EnvironmentId;
+  readonly providers: readonly ServerProvider[];
+  readonly projects: readonly BotWorkspaceProject[];
+  readonly groupNames: readonly string[];
+  readonly onSaved: (bot: BotDefinition) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const wide = useMediaQuery({ min: 1150 });
+  const [tab, setTab] = useState<"identity" | "context">("identity");
+  const [draft, setDraft] = useState(() => initialBinding(bot));
+  const [contextProject, setContextProject] = useState<ProjectId | null>(null);
+  const [saving, setSaving] = useState(false);
+  const canEdit = useAtomValue(botsUpsertCommand.permissionAtom(environmentId));
+  const canChangeStatus = useAtomValue(botsSetStatusCommand.permissionAtom(environmentId));
+  const saveBot = useAtomCommand(botsUpsertCommand);
+  const setBotStatus = useAtomCommand(botsSetStatusCommand);
+  const instanceId =
+    draft.provider ??
+    providers.find((entry) => entry.enabled && entry.installed)?.instanceId ??
+    null;
+  const provider = providers.find((entry) => entry.instanceId === instanceId);
+  const driverKind =
+    provider?.driver ??
+    (bot?.defaultBinding.providerInstanceId === instanceId
+      ? bot?.defaultBinding.driverKind
+      : undefined);
+  const model = draft.model ?? defaultBotModel(provider);
+  const allowedContextProjects = projects.filter(
+    (project) => !bot?.allowedProjectIds.length || bot.allowedProjectIds.includes(project.id),
+  );
+  const pickedProject =
+    allowedContextProjects.find((project) => project.id === contextProject)?.id ??
+    allowedContextProjects[0]?.id ??
+    null;
+  const update = (fields: Partial<typeof draft>) =>
+    setDraft((current) => ({ ...current, ...fields }));
+  const changeProvider = (providerId: ProviderInstanceId) =>
+    update({
+      provider: providerId,
+      model: defaultBotModel(providers.find((entry) => entry.instanceId === providerId)),
+      options: [],
+    });
+  const save = async () => {
+    if (!canEdit || !draft.name.trim() || !model.trim() || !driverKind || !instanceId) return;
+    setSaving(true);
+    const result = await saveBot({
+      environmentId,
+      input: {
+        ...(bot === undefined ? {} : { botId: bot.botId }),
+        name: draft.name.trim(),
+        groupName: draft.groupName.trim(),
+        avatar: draft.avatar,
+        role: draft.role,
+        description: draft.description.trim(),
+        instructions: draft.instructions,
+        defaultBinding: {
+          providerInstanceId: instanceId,
+          driverKind,
+          model: model.trim(),
+          options: draft.options,
+        },
+        allowedProviderInstanceIds: [
+          ...new Set([instanceId, ...(bot?.allowedProviderInstanceIds ?? [])]),
+        ],
+        allowedProjectIds: draft.projectIds,
+        writablePaths: draft.writablePaths
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter(Boolean),
+        memoryScopes: draft.memoryScopes,
+        skillBindings: draft.skillBindings,
+        ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+      },
+    });
+    setSaving(false);
+    if (result._tag === "Success") {
+      update({ note: "" });
+      onSaved(result.value);
+    }
+  };
+
+  if (!open) return null;
+  const title = draft.name.trim() || bot?.name || gt`New Bot`;
+  const body = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="relative flex shrink-0 flex-col items-center gap-2 border-b border-border px-3 py-4 text-center">
+        {wide ? (
+          <div className="absolute end-2 top-2">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Close Bot inspector`}
+              onClick={onClose}
+            >
+              <XIcon />
+            </Button>
+          </div>
+        ) : null}
+        <AvatarPicker
+          avatar={draft.avatar}
+          canEdit={canEdit}
+          onChange={(avatar) => update({ avatar })}
+        />
+        {wide ? (
+          <h2 className="max-w-full truncate text-base font-semibold">{title}</h2>
+        ) : (
+          <SheetTitle className="max-w-full">
+            <span className="block truncate">{title}</span>
+          </SheetTitle>
+        )}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Badge variant="secondary" size="sm">
+            {m(BOT_ROLES[draft.role])}
+          </Badge>
+          {bot ? (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Switch
+                checked={bot.status === "active"}
+                disabled={!canChangeStatus}
+                onCheckedChange={async (active) => {
+                  const result = await setBotStatus({
+                    environmentId,
+                    input: { botId: bot.botId, status: active ? "active" : "disabled" },
+                  });
+                  if (result._tag === "Success") onSaved(result.value);
+                }}
+              />
+              <T>Enabled</T>
+            </label>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1">
+          <Button
+            size="xs"
+            variant={tab === "identity" ? "secondary" : "ghost"}
+            aria-pressed={tab === "identity"}
+            onClick={() => setTab("identity")}
+          >
+            <UserRoundIcon />
+            <T>Identity &amp; Binding</T>
+          </Button>
+          <Button
+            size="xs"
+            variant={tab === "context" ? "secondary" : "ghost"}
+            aria-pressed={tab === "context"}
+            onClick={() => setTab("context")}
+          >
+            <BrainIcon />
+            <T>Memory &amp; Skills</T>
+          </Button>
+        </div>
+      </header>
+      <ScrollArea className="min-h-0 flex-1" observeContent>
+        <div className="space-y-3 p-4">
+          {tab === "identity" ? (
+            <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
+              <BotField label={gt`Name`}>
+                <Input
+                  aria-label={gt`Name`}
+                  value={draft.name}
+                  onChange={(event) => update({ name: event.target.value })}
+                />
+              </BotField>
+              <BotField label={gt`Group`}>
+                <Input
+                  list="bot-group-names"
+                  aria-label={gt`Group`}
+                  placeholder={gt`Ungrouped`}
+                  maxLength={80}
+                  value={draft.groupName}
+                  onChange={(event) => update({ groupName: event.target.value })}
+                />
+                <datalist id="bot-group-names">
+                  {groupNames.map((group) => (
+                    <option key={group} value={group} />
+                  ))}
+                </datalist>
+              </BotField>
+              <BotField label={gt`Role`}>
+                <Select<BotRole>
+                  value={draft.role}
+                  onValueChange={(role) => {
+                    if (role) update({ role });
+                  }}
+                >
+                  <SelectTrigger aria-label={gt`Role`}>
+                    <SelectValue>{m(BOT_ROLES[draft.role])}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {(Object.keys(BOT_ROLES) as BotRole[]).map((role) => (
+                      <SelectItem key={role} value={role}>
+                        {m(BOT_ROLES[role])}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </BotField>
+              <BotField label={gt`Description`}>
+                <Input
+                  aria-label={gt`Description`}
+                  value={draft.description}
+                  onChange={(event) => update({ description: event.target.value })}
+                />
+              </BotField>
+              <BotField label={gt`Instructions`}>
+                <Textarea
+                  aria-label={gt`Instructions`}
+                  value={draft.instructions}
+                  onChange={(event) => update({ instructions: event.target.value })}
+                />
+              </BotField>
+              <BotModelBinding
+                bot={bot}
+                providers={providers}
+                instanceId={instanceId}
+                model={model}
+                options={draft.options}
+                onProviderChange={changeProvider}
+                onModelChange={(value) => update({ model: value, options: [] })}
+                onOptionChange={(id, value) =>
+                  update({
+                    options: [...draft.options.filter((option) => option.id !== id), { id, value }],
+                  })
+                }
+              />
+              <BotField label={gt`Allowed Writable Paths (comma-separated, blank for read-only)`}>
+                <Input
+                  aria-label={gt`Writable paths`}
+                  value={draft.writablePaths}
+                  onChange={(event) => update({ writablePaths: event.target.value })}
+                />
+              </BotField>
+              <BotField label={gt`Allowed projects`}>
+                <div className="space-y-1.5 text-xs">
+                  {projects.map((project) => (
+                    <label key={project.id} className="flex items-center gap-2">
+                      <Checkbox
+                        checked={draft.projectIds.includes(project.id)}
+                        onCheckedChange={(enabled) =>
+                          update({
+                            projectIds: enabled
+                              ? [...draft.projectIds, project.id]
+                              : draft.projectIds.filter((id) => id !== project.id),
+                          })
+                        }
+                      />
+                      {project.title}
+                    </label>
+                  ))}
+                  {draft.projectIds.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      <T>All projects allowed</T>
+                    </p>
+                  ) : null}
+                </div>
+              </BotField>
+              <BotField label={gt`Change note`}>
+                <Input
+                  aria-label={gt`Change note`}
+                  value={draft.note}
+                  onChange={(event) => update({ note: event.target.value })}
+                />
+              </BotField>
+              {bot?.bindingHistory.length ? (
+                <details className="space-y-2 rounded-lg border border-border p-3 text-xs">
+                  <summary className="cursor-pointer font-medium">
+                    <T>Binding history</T>
+                  </summary>
+                  <ul className="space-y-2">
+                    {[...bot.bindingHistory].reverse().map((entry) => (
+                      <li
+                        key={`${entry.version}:${entry.instructionsVersion}:${entry.changedAt}`}
+                        className="break-words text-muted-foreground tabular-nums"
+                      >
+                        v{entry.version} · {entry.binding.providerInstanceId} ·{" "}
+                        {entry.binding.model}
+                        {entry.note ? <p>{entry.note}</p> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+            </fieldset>
+          ) : (
+            <BotContextPanel
+              environmentId={environmentId}
+              botId={bot?.botId}
+              providerInstanceId={instanceId}
+              projects={allowedContextProjects}
+              projectId={pickedProject}
+              onProjectChange={setContextProject}
+              canEdit={canEdit}
+              memoryScopes={draft.memoryScopes}
+              onMemoryScopesChange={(memoryScopes) => update({ memoryScopes })}
+              skillBindings={draft.skillBindings}
+              onSkillBindingsChange={(skillBindings) => update({ skillBindings })}
+            />
+          )}
+        </div>
+      </ScrollArea>
+      <footer className="flex shrink-0 justify-end border-t border-border p-3">
+        <Button
+          disabled={!canEdit || saving || !draft.name.trim() || !model.trim() || !driverKind}
+          onClick={() => void save()}
+        >
+          {bot ? gt`Save changes` : gt`Create Bot`}
+        </Button>
+      </footer>
+    </div>
+  );
+  return wide ? (
+    <aside
+      aria-label={gt`Bot inspector`}
+      className="flex min-h-0 w-[22rem] shrink-0 flex-col border-s border-border bg-card"
+    >
+      {body}
+    </aside>
+  ) : (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <SheetPopup side="right">{body}</SheetPopup>
+    </Sheet>
+  );
+}

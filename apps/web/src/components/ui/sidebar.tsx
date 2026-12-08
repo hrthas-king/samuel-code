@@ -46,8 +46,8 @@ type SidebarContextProps = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
-  /** Runs before the desktop sidebar collapses. */
-  onCollapse: (listener: () => void) => () => void;
+  /** Runs before the desktop sidebar open state changes. */
+  onOpenChange: (listener: () => void) => () => void;
 };
 
 type SidebarResizableOptions = {
@@ -83,6 +83,7 @@ type SidebarResolvedResizableOptions = {
 };
 
 type SidebarInstanceContextProps = {
+  collapsible: "offcanvas" | "icon" | "none";
   resizable: SidebarResolvedResizableOptions | null;
   side: "left" | "right";
 };
@@ -165,17 +166,15 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     openMobile: false,
   };
   const listeners = new Set<() => void>();
-  const collapseListeners = new Set<() => void>();
+  const openChangeListeners = new Set<() => void>();
   const publish = (next: SidebarOpenState) => {
     state = next;
     for (const listener of listeners) listener();
   };
   const setOpen = (open: boolean) => {
-    if (!open && state.open) {
-      for (const listener of collapseListeners) listener();
-      moveFocusOutOfCollapsingSidebar();
-    }
     if (open !== state.open) {
+      for (const listener of openChangeListeners) listener();
+      if (!open) moveFocusOutOfCollapsingSidebar();
       if (!isMobileViewport()) announceSidebarVisibility(open);
       publish({ ...state, open });
     }
@@ -195,10 +194,10 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     setOpen,
     setOpenMobile,
     toggle: () => (isMobileViewport() ? setOpenMobile(!state.openMobile) : setOpen(!state.open)),
-    onCollapse: (listener: () => void) => {
-      collapseListeners.add(listener);
+    onOpenChange: (listener: () => void) => {
+      openChangeListeners.add(listener);
       return () => {
-        collapseListeners.delete(listener);
+        openChangeListeners.delete(listener);
       };
     },
   };
@@ -243,7 +242,7 @@ function SidebarProvider({
     setOpenMobile: store.setOpenMobile,
     state,
     toggleSidebar: store.toggle,
-    onCollapse: store.onCollapse,
+    onOpenChange: store.onOpenChange,
   };
   const mobileContextValue = { isMobile, setOpenMobile: store.setOpenMobile };
 
@@ -325,7 +324,11 @@ function Sidebar({
   const offcanvasCollapsed = !isMobile && collapsible === "offcanvas" && state === "collapsed";
 
   const resolvedResizable = resolveSidebarResizable({ collapsible, isMobile, resizable });
-  const instanceContextValue: SidebarInstanceContextProps = { side, resizable: resolvedResizable };
+  const instanceContextValue: SidebarInstanceContextProps = {
+    collapsible,
+    side,
+    resizable: resolvedResizable,
+  };
 
   if (collapsible === "none") {
     return (
@@ -483,6 +486,18 @@ function clampSidebarWidth(width: number, options: SidebarResolvedResizableOptio
   return Math.max(options.minWidth, Math.min(width, options.maxWidth));
 }
 
+function measureSidebarIconWidth(wrapper: HTMLElement): number {
+  const probe = document.createElement("div");
+  probe.style.position = "absolute";
+  probe.style.visibility = "hidden";
+  probe.style.pointerEvents = "none";
+  probe.style.width = "var(--sidebar-width-icon)";
+  wrapper.appendChild(probe);
+  const width = probe.getBoundingClientRect().width;
+  probe.remove();
+  return width > 0 ? width : 48;
+}
+
 function commitSidebarWidth(
   wrapper: HTMLElement,
   options: SidebarResolvedResizableOptions,
@@ -587,7 +602,8 @@ function SidebarRestoreHandle({ options }: { options: SidebarResolvedResizableOp
   );
 }
 
-function SidebarRail({
+function SidebarRailHandle({
+  collapsible,
   className,
   onClick,
   onPointerCancel,
@@ -596,18 +612,23 @@ function SidebarRail({
   onPointerMove,
   onPointerUp,
   ...props
-}: React.ComponentProps<"button">) {
-  const { open, setOpen, toggleSidebar, onCollapse } = useSidebar();
+}: React.ComponentProps<"button"> & {
+  collapsible: "offcanvas" | "icon" | "none";
+}) {
+  const { open, setOpen, toggleSidebar, onOpenChange } = useSidebar();
   const gt = useGT();
   const sidebarInstance = React.use(SidebarInstanceContext);
   const suppressClickRef = React.useRef(false);
+  const side = sidebarInstance?.side ?? "left";
+  const isIconCollapsible = collapsible === "icon";
   const resolvedResizable = sidebarInstance?.resizable ?? null;
-  const canResize = resolvedResizable !== null && open;
+  const canResize = resolvedResizable !== null && (open || (isIconCollapsible && side === "left"));
   const railLabel = canResize ? gt`Resize Sidebar` : gt`Toggle Sidebar`;
   const railTitle = canResize ? gt`Drag to resize sidebar` : gt`Toggle Sidebar`;
   const resize = useResizeDrag<HTMLButtonElement>((event) => {
     const options = resolvedResizable;
-    if (!options || !open) return null;
+    const canDragFromCollapsed = !open && isIconCollapsible && side === "left";
+    if (!options || (!open && !canDragFromCollapsed)) return null;
     const rail = event.currentTarget;
     const wrapper = rail.closest<HTMLElement>("[data-slot='sidebar-wrapper']");
     const sidebarRoot = rail.closest<HTMLElement>("[data-slot='sidebar']");
@@ -616,18 +637,100 @@ function SidebarRail({
     );
     if (!wrapper || !sidebarRoot || !sidebarContainer) return null;
 
-    const side = sidebarInstance?.side ?? "left";
-    const canCollapse = open && side === "left" && options.collapseOnResize;
-    let collapsePending = false;
-    if (canCollapse) wrapper.dataset.sidebarDragState = "expanded";
-    let width = clampSidebarWidth(sidebarContainer.getBoundingClientRect().width, options);
     // Write width only to gap/container during drag; inherited --sidebar-width restyles the whole app, so
     // update it at commit.
     const widthTargets = [
       sidebarRoot.querySelector<HTMLElement>("[data-slot='sidebar-gap']"),
       sidebarContainer,
     ].filter((element): element is HTMLElement => element !== null);
+    const iconWidth = isIconCollapsible ? measureSidebarIconWidth(wrapper) : 0;
+
+    if (canDragFromCollapsed) {
+      const expandThreshold = iconWidth + 40;
+      let expandPending = false;
+      let expandedWidth = options.minWidth;
+      wrapper.dataset.sidebarDragState = "collapsed";
+      const setTargetWidth = (value: number) => {
+        for (const element of widthTargets) {
+          element.style.setProperty("width", `${value}px`);
+        }
+      };
+      for (const element of widthTargets) {
+        element.style.setProperty("transition-duration", "0ms");
+      }
+      setTargetWidth(iconWidth);
+
+      return {
+        width: iconWidth,
+        edge: "right",
+        bounds: { min: iconWidth, max: options.maxWidth },
+        cancelOnInterrupt: true,
+        resize(_nextWidth, rawWidth) {
+          const shouldExpand = rawWidth >= expandThreshold;
+          if (shouldExpand !== expandPending) {
+            expandPending = shouldExpand;
+            wrapper.dataset.sidebarDragState = expandPending ? "expanded" : "collapsed";
+          }
+          if (!expandPending) {
+            setTargetWidth(iconWidth);
+            return iconWidth;
+          }
+          const expandedCandidate = clampSidebarWidth(rawWidth, options);
+          if (expandedCandidate <= options.minWidth) {
+            expandedWidth = options.minWidth;
+          } else {
+            const accepted =
+              options.shouldAcceptWidth?.({
+                currentWidth: expandedWidth,
+                nextWidth: expandedCandidate,
+                rail,
+                side,
+                sidebarRoot,
+                wrapper,
+              }) ?? true;
+            if (accepted) {
+              expandedWidth = expandedCandidate;
+            }
+          }
+          setTargetWidth(expandedWidth);
+          return expandedWidth;
+        },
+        finish(_finalWidth, moved) {
+          suppressClickRef.current = moved;
+          if (moved && expandPending) {
+            commitSidebarWidth(wrapper, options, expandedWidth);
+            setOpen(true);
+          }
+        },
+        cleanup() {
+          delete wrapper.dataset.sidebarDragState;
+          for (const element of widthTargets) {
+            element.style.removeProperty("width");
+            element.style.removeProperty("transition-duration");
+          }
+        },
+      };
+    }
+
+    const canCollapse = open && side === "left" && options.collapseOnResize;
+    let collapsePending = false;
+    if (canCollapse) wrapper.dataset.sidebarDragState = "expanded";
+    let width = clampSidebarWidth(sidebarContainer.getBoundingClientRect().width, options);
+    const collapseThreshold = isIconCollapsible
+      ? Math.max(
+          iconWidth + (options.minWidth - iconWidth) * 0.25,
+          options.minWidth * (1 - SIDEBAR_COLLAPSE_DRAG_RATIO),
+        )
+      : options.minWidth * (1 - SIDEBAR_COLLAPSE_DRAG_RATIO);
     const setTargetWidth = (value: number) => {
+      if (isIconCollapsible) {
+        const targetWidth = collapsePending ? iconWidth : value;
+        for (const element of widthTargets) {
+          element.style.setProperty("width", `${targetWidth}px`);
+        }
+        if (canCollapse) sidebarContainer.style.left = "0px";
+        return;
+      }
       widthTargets.forEach((element) => {
         element.style.setProperty(
           "width",
@@ -648,8 +751,7 @@ function SidebarRail({
       bounds: { min: options.minWidth, max: options.maxWidth },
       cancelOnInterrupt: canCollapse,
       resize(nextWidth, rawWidth) {
-        const shouldCollapse =
-          canCollapse && rawWidth < options.minWidth * (1 - SIDEBAR_COLLAPSE_DRAG_RATIO);
+        const shouldCollapse = canCollapse && rawWidth < collapseThreshold;
         if (shouldCollapse !== collapsePending) {
           collapsePending = shouldCollapse;
           wrapper.dataset.sidebarDragState = collapsePending ? "collapsed" : "expanded";
@@ -671,6 +773,14 @@ function SidebarRail({
       },
       finish(finalWidth, moved) {
         suppressClickRef.current = moved;
+        if (isIconCollapsible) {
+          if (moved && collapsePending) {
+            setOpen(false);
+          } else {
+            commitSidebarWidth(wrapper, options, finalWidth);
+          }
+          return;
+        }
         commitSidebarWidth(wrapper, options, finalWidth);
         if (moved && collapsePending) setOpen(false);
       },
@@ -686,16 +796,16 @@ function SidebarRail({
       },
     };
   });
-  // Collapsing mid-drag abandons the drag instead of committing a width to a hidden sidebar.
+  // Toggling open/closed mid-drag abandons the drag instead of committing stale width or state.
   // Created once: a new ref callback would run the old one's cleanup, which ends a live drag.
   const [railRef] = React.useState(() => {
     const { ref: dragRef, cancel } = resize;
     return (node: HTMLButtonElement | null) => {
       const releaseDrag = dragRef(node);
       if (!releaseDrag) return undefined;
-      const stopCancelOnCollapse = onCollapse(cancel);
+      const stopCancelOnOpenChange = onOpenChange(cancel);
       return () => {
-        stopCancelOnCollapse();
+        stopCancelOnOpenChange();
         releaseDrag();
       };
     };
@@ -764,6 +874,12 @@ function SidebarRail({
   if (canResize && resolvedResizable.collapseOnResize) return rail;
 
   return <SharedTooltipTrigger render={rail} label={railTitle} side="right" />;
+}
+
+function SidebarRail(props: React.ComponentProps<"button">) {
+  const sidebarInstance = React.use(SidebarInstanceContext);
+  const collapsible = sidebarInstance?.collapsible ?? "offcanvas";
+  return <SidebarRailHandle key={collapsible} collapsible={collapsible} {...props} />;
 }
 
 function SidebarInput({ className, ...props }: Omit<InputProps, "unstyled" | "variant">) {

@@ -92,7 +92,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       </div>
       <div
         className={cn(
-          "relative z-10 flex h-8 min-w-0 flex-1 items-center",
+          "relative z-10 flex h-8 min-w-0 flex-1 items-center group-data-[collapsible=icon]:hidden [[data-sidebar-drag-state=collapsed]_[data-collapsible-mode=icon]_&]:hidden",
           HEADER_GAP,
           BRAND_INSET,
         )}

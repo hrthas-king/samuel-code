@@ -1,19 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  BotAvatarColor,
-  BotAvatarShape,
-  BotAvatarStyle,
-  BotDefinition,
-  BotMemoryScope,
-  BotRole,
-  BotSkillBinding,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ProviderOptionSelection,
-  ServerProvider,
+import {
+  MINIMALIST_BOT_AVATAR_PRESETS,
+  MINIMALIST_BOT_COLORS,
+  MINIMALIST_BOT_SHAPES,
+  type BotAvatarColor,
+  type BotAvatarShape,
+  type BotAvatarStyle,
+  type BotDefinition,
+  type BotMemoryScope,
+  type BotRole,
+  type BotSkillBinding,
+  type EnvironmentId,
+  type ProjectId,
+  type ProviderInstanceId,
+  type ProviderOptionSelection,
+  type ServerProvider,
 } from "@samuel/contracts";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, type Msg, T, useGT, useMessages } from "gt-react";
 import { BrainIcon, UserRoundIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -32,9 +35,9 @@ import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import {
   BotAvatar,
-  botAvatarGlowColor,
   BOT_AVATAR_COLORS,
   BOT_AVATAR_SHAPES,
+  botAvatarGlowColor,
   DEFAULT_BOT_AVATAR,
 } from "./BotAvatar";
 import { BotContextPanel, type BotWorkspaceProject } from "./BotContextPanel";
@@ -57,21 +60,36 @@ export interface BotDraftPreview {
   readonly hasMemoryOrSkills: boolean;
 }
 
-const COLOR_NAMES = {
+const COLOR_NAMES: Record<BotAvatarColor, string | Msg> = {
+  orange: msg({ context: "Bot avatar color" })`Orange`,
+  blue: msg("Blue"),
+  coral: msg({ context: "Bot avatar color" })`Coral`,
+  emerald: msg({ context: "Bot avatar color" })`Emerald`,
+  violet: msg({ context: "Bot avatar color" })`Violet`,
+  cyan: msg({ context: "Bot avatar color" })`Cyan`,
+  gold: msg({ context: "Bot avatar color" })`Gold`,
   slate: msg("Slate"),
   indigo: msg("Indigo"),
   teal: msg("Teal"),
   amber: msg("Amber"),
   rose: msg("Rose"),
   plum: msg("Plum"),
-  blue: msg("Blue"),
-} satisfies Record<BotAvatarColor, unknown>;
-const SHAPE_NAMES = {
-  hexagon: msg("Hexagon"),
-  drop: msg("Drop"),
+};
+const SHAPE_NAMES: Record<BotAvatarShape, string | Msg> = {
+  sphere: msg("Sphere"),
+  triangle: msg("Triangle"),
+  oval: msg("Oval"),
+  cube: msg("Cube"),
   capsule: msg("Capsule"),
+  drop: msg("Drop"),
   diamond: msg("Diamond"),
-} satisfies Record<BotAvatarShape, unknown>;
+  hexagon: msg("Hexagon"),
+};
+
+const MINIMALIST_COLOR_SET = new Set<BotAvatarColor>(MINIMALIST_BOT_COLORS);
+const LEGACY_MUTED_COLORS = BOT_AVATAR_COLORS.filter((color) => !MINIMALIST_COLOR_SET.has(color));
+const MINIMALIST_SHAPE_SET = new Set<BotAvatarShape>(MINIMALIST_BOT_SHAPES);
+const LEGACY_EXTRA_SHAPES = BOT_AVATAR_SHAPES.filter((shape) => !MINIMALIST_SHAPE_SET.has(shape));
 
 function AvatarPicker({
   avatar,
@@ -112,40 +130,108 @@ function AvatarPicker({
         </span>
       </PopoverTrigger>
       <PopoverPopup className="w-fit" align="start">
-        <div className="space-y-2 p-2">
-          <p className="text-xs font-medium text-muted-foreground">
-            <T>Avatar color</T>
-          </p>
-          <div className="flex flex-wrap gap-1">
-            {BOT_AVATAR_COLORS.map((color) => (
-              <Button
-                key={color}
-                aria-label={m(COLOR_NAMES[color])}
-                aria-pressed={avatar.color === color}
-                size="icon-sm"
-                variant={avatar.color === color ? "secondary" : "ghost"}
-                onClick={() => onChange({ ...avatar, color })}
-              >
-                <BotAvatar avatar={{ ...avatar, color }} className="size-5" />
-              </Button>
-            ))}
+        <div className="space-y-3 p-2">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
+              <T>Character presets</T>
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {MINIMALIST_BOT_AVATAR_PRESETS.map((preset) => {
+                const selected = avatar.shape === preset.shape && avatar.color === preset.color;
+                const colorLabel = m(COLOR_NAMES[preset.color]);
+                const shapeLabel = m(SHAPE_NAMES[preset.shape]);
+                return (
+                  <Button
+                    key={`${preset.shape}-${preset.color}`}
+                    aria-label={gt`Preset: ${{ color: colorLabel }} ${{ shape: shapeLabel }}`}
+                    aria-pressed={selected}
+                    size="icon-sm"
+                    variant={selected ? "secondary" : "ghost"}
+                    onClick={() => onChange(preset)}
+                  >
+                    <BotAvatar avatar={preset} className="size-5" />
+                  </Button>
+                );
+              })}
+            </div>
           </div>
-          <p className="text-xs font-medium text-muted-foreground">
-            <T>Avatar shape</T>
-          </p>
-          <div className="flex gap-1">
-            {BOT_AVATAR_SHAPES.map((shape) => (
-              <Button
-                key={shape}
-                aria-label={m(SHAPE_NAMES[shape])}
-                aria-pressed={avatar.shape === shape}
-                size="icon-sm"
-                variant={avatar.shape === shape ? "secondary" : "ghost"}
-                onClick={() => onChange({ ...avatar, shape })}
-              >
-                <BotAvatar avatar={{ ...avatar, shape }} className="size-5" />
-              </Button>
-            ))}
+
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
+              <T>Avatar shape</T>
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {MINIMALIST_BOT_SHAPES.map((shape) => (
+                <Button
+                  key={shape}
+                  aria-label={m(SHAPE_NAMES[shape])}
+                  aria-pressed={avatar.shape === shape}
+                  size="icon-sm"
+                  variant={avatar.shape === shape ? "secondary" : "ghost"}
+                  onClick={() => onChange({ ...avatar, shape })}
+                >
+                  <BotAvatar avatar={{ ...avatar, shape }} className="size-5" />
+                </Button>
+              ))}
+            </div>
+            {LEGACY_EXTRA_SHAPES.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                <span className="pe-1 text-2xs text-muted-foreground">
+                  <T>Classic</T>
+                </span>
+                {LEGACY_EXTRA_SHAPES.map((shape) => (
+                  <Button
+                    key={shape}
+                    aria-label={m(SHAPE_NAMES[shape])}
+                    aria-pressed={avatar.shape === shape}
+                    size="icon-sm"
+                    variant={avatar.shape === shape ? "secondary" : "ghost"}
+                    onClick={() => onChange({ ...avatar, shape })}
+                  >
+                    <BotAvatar avatar={{ ...avatar, shape }} className="size-5" />
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">
+              <T>Avatar color</T>
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {MINIMALIST_BOT_COLORS.map((color) => (
+                <Button
+                  key={color}
+                  aria-label={m(COLOR_NAMES[color])}
+                  aria-pressed={avatar.color === color}
+                  size="icon-sm"
+                  variant={avatar.color === color ? "secondary" : "ghost"}
+                  onClick={() => onChange({ ...avatar, color })}
+                >
+                  <BotAvatar avatar={{ ...avatar, color }} className="size-5" />
+                </Button>
+              ))}
+            </div>
+            {LEGACY_MUTED_COLORS.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                <span className="pe-1 text-2xs text-muted-foreground">
+                  <T>Classic</T>
+                </span>
+                {LEGACY_MUTED_COLORS.map((color) => (
+                  <Button
+                    key={color}
+                    aria-label={m(COLOR_NAMES[color])}
+                    aria-pressed={avatar.color === color}
+                    size="icon-sm"
+                    variant={avatar.color === color ? "secondary" : "ghost"}
+                    onClick={() => onChange({ ...avatar, color })}
+                  >
+                    <BotAvatar avatar={{ ...avatar, color }} className="size-5" />
+                  </Button>
+                ))}
+              </div>
+            ) : null}
           </div>
         </div>
       </PopoverPopup>
@@ -154,13 +240,15 @@ function AvatarPicker({
 }
 
 export function createInitialBotDraft(bot: BotDefinition | undefined) {
+  const defaultAvatar: BotAvatarStyle =
+    bot === undefined ? MINIMALIST_BOT_AVATAR_PRESETS[0] : (bot.avatar ?? DEFAULT_BOT_AVATAR);
   return {
     name: bot?.name ?? "",
     groupName: bot?.groupName ?? "",
     description: bot?.description ?? "",
     instructions: bot?.instructions ?? "",
     role: bot?.role ?? ("worker" as const),
-    avatar: bot?.avatar ?? DEFAULT_BOT_AVATAR,
+    avatar: defaultAvatar,
     provider: bot?.defaultBinding.providerInstanceId ?? null,
     model: bot?.defaultBinding.model ?? null,
     options: bot?.defaultBinding.options ?? ([] as readonly ProviderOptionSelection[]),

@@ -68,6 +68,8 @@ import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { BotAvatar } from "./BotAvatar";
+import { deriveSwarmTaskBotState } from "./botAvatarState";
 
 export interface SwarmSearch {
   readonly projectId?: ProjectId | undefined;
@@ -223,11 +225,13 @@ export function SwarmPage() {
   const botsQuery = useEnvironmentQuery(
     environmentId === null
       ? null
-      : botsListQuery({ environmentId, input: { includeDisabled: false } }),
+      : botsListQuery({ environmentId, input: { includeDisabled: true } }),
   );
 
   const runs = runsQuery.data?.runs ?? [];
   const bots = botsQuery.data?.bots ?? [];
+  const activeBots = bots.filter((bot) => bot.status === "active");
+  const botsById = new Map(bots.map((bot) => [bot.botId, bot]));
   const activeRunId: SwarmRunId | null =
     search.runId !== undefined ? SwarmRunId.make(search.runId) : (runs[0]?.swarmRunId ?? null);
 
@@ -309,7 +313,7 @@ export function SwarmPage() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const botIds = bots.map((b) => b.botId);
+    const botIds = activeBots.map((b) => b.botId);
     const res = await createRun({
       environmentId,
       input: {
@@ -319,11 +323,11 @@ export function SwarmPage() {
         testCommand: testCommand.trim() || undefined,
         botIds,
         coordinatorBotId:
-          bots.find((b) => b.botId === selectedCoordinatorId)?.botId ??
-          bots.find((b) => b.role === "coordinator")?.botId,
+          activeBots.find((b) => b.botId === selectedCoordinatorId)?.botId ??
+          activeBots.find((b) => b.role === "coordinator")?.botId,
         reviewerBotId:
-          bots.find((b) => b.botId === selectedReviewerId)?.botId ??
-          bots.find((b) => b.role === "reviewer")?.botId,
+          activeBots.find((b) => b.botId === selectedReviewerId)?.botId ??
+          activeBots.find((b) => b.role === "reviewer")?.botId,
         permissions: {
           readOnlyByDefault: writablePaths.length === 0,
           writablePaths,
@@ -504,7 +508,7 @@ export function SwarmPage() {
         goalTemplate: routineGoal.trim(),
         triggerType: "cron",
         scheduleExpr: "0 2 * * *",
-        botIds: bots.map((b) => b.botId),
+        botIds: activeBots.map((b) => b.botId),
       },
     });
     if (res._tag === "Success") {
@@ -671,13 +675,13 @@ export function SwarmPage() {
                     onChange={(event) => setTestCommand(event.target.value)}
                     placeholder={gt`Fixed test command (e.g. node --test test/returnRate.test.mjs)`}
                   />
-                  {bots.length > 0 ? (
+                  {activeBots.length > 0 ? (
                     <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
                       <span>
                         <T>Team Bots (Coordinator / Reviewer):</T>
                       </span>
                       <div className="flex flex-wrap gap-1">
-                        {bots.map((bot) => (
+                        {activeBots.map((bot) => (
                           <Button
                             key={bot.botId}
                             size="xs"
@@ -693,6 +697,12 @@ export function SwarmPage() {
                                 : setSelectedCoordinatorId(bot.botId)
                             }
                           >
+                            <BotAvatar
+                              avatar={bot.avatar}
+                              state="idle"
+                              detail="compact"
+                              className="size-4"
+                            />
                             {bot.name} ({bot.defaultBinding.driverKind})
                           </Button>
                         ))}
@@ -906,213 +916,227 @@ export function SwarmPage() {
                           Task Nodes (<Var>{detail.tasks.length}</Var>)
                         </T>
                       </h3>
-                      {detail.tasks.map((task) => (
-                        <div
-                          key={task.taskId}
-                          className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-medium">{task.title}</span>
-                              <Badge variant={statusBadgeVariant(task.status)} size="sm">
-                                {statusLabel(task.status)}
-                              </Badge>
-                              <Badge variant="outline" size="sm">
-                                {taskKindLabel(task.kind)}
-                              </Badge>
-                              <Badge variant="secondary" size="sm">
-                                {task.driverKind} / {task.providerInstanceId}
-                              </Badge>
-                              {task.createdByAgent ? (
-                                <Badge variant="info" size="sm">
-                                  <T>Dynamic Agent Task</T>
+                      {detail.tasks.map((task) => {
+                        const assignedBot =
+                          task.assignedBotId !== null
+                            ? botsById.get(task.assignedBotId)
+                            : undefined;
+                        return (
+                          <div
+                            key={task.taskId}
+                            className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {assignedBot ? (
+                                  <BotAvatar
+                                    avatar={assignedBot.avatar}
+                                    state={deriveSwarmTaskBotState(task.status)}
+                                    detail="compact"
+                                    className="size-5"
+                                  />
+                                ) : null}
+                                <span className="text-sm font-medium">{task.title}</span>
+                                <Badge variant={statusBadgeVariant(task.status)} size="sm">
+                                  {statusLabel(task.status)}
                                 </Badge>
-                              ) : null}
-                            </div>
+                                <Badge variant="outline" size="sm">
+                                  {taskKindLabel(task.kind)}
+                                </Badge>
+                                <Badge variant="secondary" size="sm">
+                                  {task.driverKind} / {task.providerInstanceId}
+                                </Badge>
+                                {task.createdByAgent ? (
+                                  <Badge variant="info" size="sm">
+                                    <T>Dynamic Agent Task</T>
+                                  </Badge>
+                                ) : null}
+                              </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {task.childThreadId !== null && environmentId !== null ? (
-                                <Link
-                                  to="/$environmentId/$threadId"
-                                  params={{
-                                    environmentId,
-                                    threadId: task.childThreadId,
-                                  }}
-                                  className="text-xs font-medium text-primary underline"
-                                >
-                                  <T>Open Thread</T>
-                                </Link>
-                              ) : null}
-                              {(task.status === "REVIEWING" ||
-                                task.status === "READY" ||
-                                task.status === "RETRYING") &&
-                              task.kind === "implement" ? (
-                                <Button
-                                  size="xs"
-                                  variant="outline"
-                                  onClick={() => void handleReview(task.taskId)}
-                                >
-                                  <ShieldCheckIcon />
-                                  <T>Run Independent Review</T>
-                                </Button>
-                              ) : null}
-                              {task.status === "RECOVERY_REQUIRED" ||
-                              task.status === "HUMAN_REVIEW" ? (
-                                <>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {task.childThreadId !== null && environmentId !== null ? (
+                                  <Link
+                                    to="/$environmentId/$threadId"
+                                    params={{
+                                      environmentId,
+                                      threadId: task.childThreadId,
+                                    }}
+                                    className="text-xs font-medium text-primary underline"
+                                  >
+                                    <T>Open Thread</T>
+                                  </Link>
+                                ) : null}
+                                {(task.status === "REVIEWING" ||
+                                  task.status === "READY" ||
+                                  task.status === "RETRYING") &&
+                                task.kind === "implement" ? (
                                   <Button
                                     size="xs"
                                     variant="outline"
-                                    onClick={() => void handleRecovery(task.taskId, "retry")}
+                                    onClick={() => void handleReview(task.taskId)}
                                   >
-                                    <T>Retry</T>
+                                    <ShieldCheckIcon />
+                                    <T>Run Independent Review</T>
                                   </Button>
-                                  <Button
-                                    size="xs"
-                                    variant="outline"
-                                    onClick={() =>
-                                      void handleRecovery(task.taskId, "mark_completed")
-                                    }
-                                  >
-                                    <T>Accept</T>
-                                  </Button>
-                                  <Button
-                                    size="xs"
-                                    variant="destructive-outline"
-                                    onClick={() => void handleRecovery(task.taskId, "cancel")}
-                                  >
-                                    <T>Cancel</T>
-                                  </Button>
-                                </>
-                              ) : null}
+                                ) : null}
+                                {task.status === "RECOVERY_REQUIRED" ||
+                                task.status === "HUMAN_REVIEW" ? (
+                                  <>
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() => void handleRecovery(task.taskId, "retry")}
+                                    >
+                                      <T>Retry</T>
+                                    </Button>
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() =>
+                                        void handleRecovery(task.taskId, "mark_completed")
+                                      }
+                                    >
+                                      <T>Accept</T>
+                                    </Button>
+                                    <Button
+                                      size="xs"
+                                      variant="destructive-outline"
+                                      onClick={() => void handleRecovery(task.taskId, "cancel")}
+                                    >
+                                      <T>Cancel</T>
+                                    </Button>
+                                  </>
+                                ) : null}
+                              </div>
                             </div>
-                          </div>
 
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                            <span>
-                              <T>
-                                Requested:{" "}
-                                <code>
-                                  <Var>{task.requestedModel ?? gt`default`}</Var>
-                                </code>{" "}
-                                · Executed:{" "}
-                                <code>
-                                  <Var>{task.executedModel ?? gt`Unknown`}</Var>
-                                </code>
-                              </T>
-                            </span>
-                            <span>
-                              <T>
-                                Isolation:{" "}
-                                <code>
-                                  <Var>{isolationLabel(task.isolation)}</Var>
-                                </code>
-                              </T>
-                            </span>
-                            <span>
-                              <T>
-                                Retries:{" "}
-                                <code>
-                                  <Var>{task.retryCount}</Var>/<Var>{task.maxAutoRetries}</Var>
-                                </code>
-                              </T>
-                            </span>
-                            {task.worktreePath ? (
-                              <span className="inline-flex items-center gap-1">
-                                <GitBranchIcon className="size-3" />
-                                <code className="max-w-xs truncate">{task.worktreePath}</code>
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                              <span>
+                                <T>
+                                  Requested:{" "}
+                                  <code>
+                                    <Var>{task.requestedModel ?? gt`default`}</Var>
+                                  </code>{" "}
+                                  · Executed:{" "}
+                                  <code>
+                                    <Var>{task.executedModel ?? gt`Unknown`}</Var>
+                                  </code>
+                                </T>
                               </span>
+                              <span>
+                                <T>
+                                  Isolation:{" "}
+                                  <code>
+                                    <Var>{isolationLabel(task.isolation)}</Var>
+                                  </code>
+                                </T>
+                              </span>
+                              <span>
+                                <T>
+                                  Retries:{" "}
+                                  <code>
+                                    <Var>{task.retryCount}</Var>/<Var>{task.maxAutoRetries}</Var>
+                                  </code>
+                                </T>
+                              </span>
+                              {task.worktreePath ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <GitBranchIcon className="size-3" />
+                                  <code className="max-w-xs truncate">{task.worktreePath}</code>
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {task.dynamicReason ? (
+                              <div className="text-xs text-muted-foreground">
+                                <strong>
+                                  <T>Trigger Reason:</T>
+                                </strong>{" "}
+                                {task.dynamicReason}
+                                {task.triggerEvidence ? `: ${task.triggerEvidence}` : ""}
+                              </div>
                             ) : null}
-                          </div>
 
-                          {task.dynamicReason ? (
-                            <div className="text-xs text-muted-foreground">
-                              <strong>
-                                <T>Trigger Reason:</T>
-                              </strong>{" "}
-                              {task.dynamicReason}
-                              {task.triggerEvidence ? `: ${task.triggerEvidence}` : ""}
-                            </div>
-                          ) : null}
+                            {task.lastError ? (
+                              <div className="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+                                {task.lastError}
+                              </div>
+                            ) : null}
 
-                          {task.lastError ? (
-                            <div className="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
-                              {task.lastError}
-                            </div>
-                          ) : null}
-
-                          {task.evidence.length > 0 ? (
-                            <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
-                              {task.evidence.map((ev) => (
-                                <div
-                                  key={ev.evidenceId}
-                                  className="flex flex-col gap-1.5 rounded-lg bg-muted/30 p-3 text-xs"
-                                >
-                                  <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <CheckCircle2Icon className="size-3.5" />
-                                      <span className="font-medium">
+                            {task.evidence.length > 0 ? (
+                              <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
+                                {task.evidence.map((ev) => (
+                                  <div
+                                    key={ev.evidenceId}
+                                    className="flex flex-col gap-1.5 rounded-lg bg-muted/30 p-3 text-xs"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2">
+                                        <CheckCircle2Icon className="size-3.5" />
+                                        <span className="font-medium">
+                                          <T>
+                                            Attempt #<Var>{ev.attemptNumber}</Var> · Reviewer:{" "}
+                                            <Var>{ev.reviewerDriverKind ?? "n/a"}</Var> (
+                                            <Var>{ev.reviewerVerdict ?? "pending"}</Var>)
+                                          </T>
+                                        </span>
+                                        <Badge
+                                          variant={ev.testExitCode === 0 ? "success" : "error"}
+                                          size="sm"
+                                        >
+                                          <T>
+                                            exit <Var>{ev.testExitCode ?? "n/a"}</Var>
+                                          </T>
+                                        </Badge>
+                                      </div>
+                                      {ev.reviewerThreadId !== null && environmentId !== null ? (
+                                        <Link
+                                          to="/$environmentId/$threadId"
+                                          params={{
+                                            environmentId,
+                                            threadId: ev.reviewerThreadId,
+                                          }}
+                                          className="text-primary underline"
+                                        >
+                                          <T>Open Reviewer Thread</T>
+                                        </Link>
+                                      ) : null}
+                                    </div>
+                                    <div className="flex flex-wrap gap-x-3 text-2xs text-muted-foreground">
+                                      <span>
                                         <T>
-                                          Attempt #<Var>{ev.attemptNumber}</Var> · Reviewer:{" "}
-                                          <Var>{ev.reviewerDriverKind ?? "n/a"}</Var> (
-                                          <Var>{ev.reviewerVerdict ?? "pending"}</Var>)
+                                          Base: <Var>{ev.baseCommitSha?.slice(0, 10) ?? "n/a"}</Var>
                                         </T>
                                       </span>
-                                      <Badge
-                                        variant={ev.testExitCode === 0 ? "success" : "error"}
-                                        size="sm"
-                                      >
+                                      <span>
                                         <T>
-                                          exit <Var>{ev.testExitCode ?? "n/a"}</Var>
+                                          Patch SHA-256:{" "}
+                                          <Var>{ev.patchSha256?.slice(0, 16) ?? "n/a"}</Var>
                                         </T>
-                                      </Badge>
+                                      </span>
+                                      <span>
+                                        <T>
+                                          Cmd: <Var>{ev.testCommand ?? "n/a"}</Var>
+                                        </T>
+                                      </span>
                                     </div>
-                                    {ev.reviewerThreadId !== null && environmentId !== null ? (
-                                      <Link
-                                        to="/$environmentId/$threadId"
-                                        params={{
-                                          environmentId,
-                                          threadId: ev.reviewerThreadId,
-                                        }}
-                                        className="text-primary underline"
-                                      >
-                                        <T>Open Reviewer Thread</T>
-                                      </Link>
+                                    {ev.patchDiff ? (
+                                      <pre className="max-h-80 overflow-auto rounded bg-background p-2 font-mono text-2xs whitespace-pre-wrap break-words">
+                                        {ev.patchDiff}
+                                      </pre>
+                                    ) : null}
+                                    {ev.testOutput ? (
+                                      <pre className="max-h-60 overflow-auto rounded bg-background p-2 font-mono text-2xs whitespace-pre-wrap break-words text-muted-foreground">
+                                        {ev.testOutput}
+                                      </pre>
                                     ) : null}
                                   </div>
-                                  <div className="flex flex-wrap gap-x-3 text-2xs text-muted-foreground">
-                                    <span>
-                                      <T>
-                                        Base: <Var>{ev.baseCommitSha?.slice(0, 10) ?? "n/a"}</Var>
-                                      </T>
-                                    </span>
-                                    <span>
-                                      <T>
-                                        Patch SHA-256:{" "}
-                                        <Var>{ev.patchSha256?.slice(0, 16) ?? "n/a"}</Var>
-                                      </T>
-                                    </span>
-                                    <span>
-                                      <T>
-                                        Cmd: <Var>{ev.testCommand ?? "n/a"}</Var>
-                                      </T>
-                                    </span>
-                                  </div>
-                                  {ev.patchDiff ? (
-                                    <pre className="max-h-80 overflow-auto rounded bg-background p-2 font-mono text-2xs whitespace-pre-wrap break-words">
-                                      {ev.patchDiff}
-                                    </pre>
-                                  ) : null}
-                                  {ev.testOutput ? (
-                                    <pre className="max-h-60 overflow-auto rounded bg-background p-2 font-mono text-2xs whitespace-pre-wrap break-words text-muted-foreground">
-                                      {ev.testOutput}
-                                    </pre>
-                                  ) : null}
-                                </div>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
 
                     {/* Add Task & Handoffs */}

@@ -2,6 +2,9 @@ import { assert, it } from "@effect/vitest";
 import {
   BotId,
   IsoDateTime,
+  MINIMALIST_BOT_AVATAR_PRESETS,
+  MINIMALIST_BOT_COLORS,
+  MINIMALIST_BOT_SHAPES,
   ProviderDriverKind,
   ProviderInstanceId,
   type BotDefinition,
@@ -19,6 +22,12 @@ const testLayer = BotService.layer.pipe(
   Layer.provideMerge(SwarmStore.layer),
   Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
 );
+
+const fixtureBinding = {
+  providerInstanceId: ProviderInstanceId.make("codex"),
+  driverKind: ProviderDriverKind.make("codex"),
+  model: "fixture",
+};
 
 it.layer(testLayer)("127_BotProfiles", (it) => {
   it.effect("preserves old Bots and round-trips profile fields through older edits", () =>
@@ -96,6 +105,79 @@ it.layer(testLayer)("127_BotProfiles", (it) => {
       });
       assert.strictEqual((yield* bots.getBot(botId)).groupName, "");
       assert.deepStrictEqual((yield* bots.getBot(botId)).skillBindings, []);
+    }),
+  );
+
+  it.effect("round-trips each signature avatar preset through the stored profile", () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const store = yield* SwarmStore.SwarmStore;
+      yield* runMigrations();
+
+      const expectedPresets = [
+        { shape: "sphere", color: "orange" },
+        { shape: "triangle", color: "blue" },
+        { shape: "oval", color: "coral" },
+        { shape: "cube", color: "emerald" },
+        { shape: "capsule", color: "violet" },
+        { shape: "drop", color: "cyan" },
+        { shape: "diamond", color: "gold" },
+      ] as const;
+      assert.deepStrictEqual(MINIMALIST_BOT_AVATAR_PRESETS, expectedPresets);
+      assert.deepStrictEqual(
+        MINIMALIST_BOT_SHAPES,
+        expectedPresets.map(({ shape }) => shape),
+      );
+      assert.deepStrictEqual(
+        MINIMALIST_BOT_COLORS,
+        expectedPresets.map(({ color }) => color),
+      );
+
+      for (const avatar of MINIMALIST_BOT_AVATAR_PRESETS) {
+        const { botId } = yield* bots.upsertBot({
+          name: avatar.shape,
+          role: "worker",
+          defaultBinding: fixtureBinding,
+          avatar,
+        });
+        assert.deepStrictEqual((yield* store.getBot(botId))?.avatar, avatar, avatar.shape);
+      }
+    }),
+  );
+
+  it.effect("reads existing legacy avatar profiles and keeps their styles through edits", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const bots = yield* BotService.BotService;
+      yield* runMigrations();
+
+      const legacyAvatars = [
+        { shape: "hexagon", color: "slate" },
+        { shape: "drop", color: "indigo" },
+        { shape: "capsule", color: "teal" },
+        { shape: "diamond", color: "amber" },
+        { shape: "hexagon", color: "rose" },
+        { shape: "hexagon", color: "plum" },
+        { shape: "hexagon", color: "blue" },
+      ];
+
+      for (const avatar of legacyAvatars) {
+        const { botId } = yield* bots.upsertBot({
+          name: `Legacy ${avatar.color}`,
+          role: "worker",
+          defaultBinding: fixtureBinding,
+        });
+        yield* sql`UPDATE bots SET profile_json = ${JSON.stringify({ avatar })} WHERE bot_id = ${botId}`;
+        assert.deepStrictEqual((yield* bots.getBot(botId)).avatar, avatar, avatar.color);
+
+        yield* bots.upsertBot({
+          botId,
+          name: `Renamed ${avatar.color}`,
+          role: "worker",
+          defaultBinding: fixtureBinding,
+        });
+        assert.deepStrictEqual((yield* bots.getBot(botId)).avatar, avatar, avatar.color);
+      }
     }),
   );
 });

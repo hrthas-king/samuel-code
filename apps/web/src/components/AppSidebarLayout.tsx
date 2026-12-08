@@ -463,6 +463,7 @@ export function AppSidebarLayout({
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
+    ...(showingBots ? { "--sidebar-width-icon": "5rem" } : {}),
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
@@ -479,7 +480,7 @@ export function AppSidebarLayout({
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setHeaderWidth} />
             <Sidebar
               side="left"
-              collapsible="offcanvas"
+              collapsible={showingBots ? "icon" : "offcanvas"}
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"

@@ -1,271 +1,406 @@
-import type { BotAvatarColor, BotAvatarShape, BotAvatarStyle } from "@samuel/contracts";
+import {
+  LEGACY_BOT_COLORS,
+  LEGACY_BOT_SHAPES,
+  type BotAvatarColor,
+  type BotAvatarShape,
+  type BotAvatarState,
+  type BotAvatarStyle,
+} from "@samuel/contracts";
 import { type CSSProperties, useId } from "react";
 
 import { cn } from "../../lib/utils";
+import { BOT_PALETTES, BOT_SHAPES, resolveSilhouette } from "./botAvatarShapes";
 
 export type BotAvatarMood = "idle" | "happy" | "thinking" | "disabled";
 export type BotAvatarMotion = "none" | "hop" | "pop";
-
-interface BotColorPalette {
-  readonly top: string;
-  readonly base: string;
-  readonly deep: string;
-  readonly glow: string;
-  readonly cheek: string;
-}
-
-const PALETTES: Record<BotAvatarColor, BotColorPalette> = {
-  slate: {
-    top: "#8599af",
-    base: "#5f7287",
-    deep: "#445466",
-    glow: "rgba(95, 114, 135, 0.22)",
-    cheek: "#cbd5e1",
-  },
-  indigo: {
-    top: "#837ef0",
-    base: "#5b57b6",
-    deep: "#3f3b8c",
-    glow: "rgba(99, 95, 209, 0.24)",
-    cheek: "#f5b8d9",
-  },
-  teal: {
-    top: "#45b3a3",
-    base: "#268275",
-    deep: "#195f55",
-    glow: "rgba(38, 130, 117, 0.24)",
-    cheek: "#a7f3d0",
-  },
-  amber: {
-    top: "#e29a48",
-    base: "#b76e24",
-    deep: "#894f15",
-    glow: "rgba(183, 110, 36, 0.24)",
-    cheek: "#fde68a",
-  },
-  rose: {
-    top: "#e1759a",
-    base: "#b24c71",
-    deep: "#833251",
-    glow: "rgba(178, 76, 113, 0.24)",
-    cheek: "#fecdd3",
-  },
-  plum: {
-    top: "#b67ec7",
-    base: "#835293",
-    deep: "#5d3769",
-    glow: "rgba(131, 82, 147, 0.24)",
-    cheek: "#f5d0fe",
-  },
-  blue: {
-    top: "#639fe0",
-    base: "#386fb0",
-    deep: "#244e82",
-    glow: "rgba(56, 111, 176, 0.24)",
-    cheek: "#bae6fd",
-  },
-};
-
-const SHAPES: Record<BotAvatarShape, string> = {
-  hexagon:
-    "M16 2c1 0 2 .2 3 .8l8.5 5a5 5 0 0 1 2.5 4.3v7.8a5 5 0 0 1-2.5 4.3l-8.5 5a6 6 0 0 1-6 0l-8.5-5A5 5 0 0 1 2 20v-8a5 5 0 0 1 2.5-4.3l8.5-5a6 6 0 0 1 3-.7Z",
-  drop: "M16 2c1.5 0 3 .9 3.9 2 4.3 4.9 9.6 10.2 9.6 16a13.5 10 0 0 1-27 0c0-5.8 5.3-11.1 9.6-16.1A5.2 5.2 0 0 1 16 2Z",
-  capsule: "M13 2h6a11 11 0 0 1 11 11v6a11 11 0 0 1-11 11h-6A11 11 0 0 1 2 19v-6A11 11 0 0 1 13 2Z",
-  diamond:
-    "M13 3.3a4.4 4.4 0 0 1 6 0l9.7 9.7a4.4 4.4 0 0 1 0 6l-9.7 9.7a4.4 4.4 0 0 1-6 0L3.3 19a4.4 4.4 0 0 1 0-6Z",
-};
+export type BotAvatarDetail = "compact" | "hero";
 
 export const DEFAULT_BOT_AVATAR: BotAvatarStyle = { color: "indigo", shape: "hexagon" };
-export const BOT_AVATAR_COLORS = Object.keys(PALETTES) as BotAvatarColor[];
-export const BOT_AVATAR_SHAPES = Object.keys(SHAPES) as BotAvatarShape[];
+export const BOT_AVATAR_COLORS = LEGACY_BOT_COLORS;
+export const BOT_AVATAR_SHAPES = LEGACY_BOT_SHAPES;
 
 export function botAvatarGlowColor(color: BotAvatarColor = DEFAULT_BOT_AVATAR.color): string {
-  return PALETTES[color].glow;
+  return (BOT_PALETTES[color] ?? BOT_PALETTES.indigo).glow;
 }
 
 function clampUnit(value: number): number {
   return Math.max(-1, Math.min(1, value));
 }
 
+function moodToState(mood: BotAvatarMood | undefined): BotAvatarState {
+  switch (mood) {
+    case "happy":
+      return "happy";
+    case "thinking":
+      return "thinking";
+    case "disabled":
+      return "error";
+    case "idle":
+    case undefined:
+      return "idle";
+  }
+}
+
+function stateToMood(state: BotAvatarState): BotAvatarMood {
+  switch (state) {
+    case "happy":
+      return "happy";
+    case "thinking":
+      return "thinking";
+    case "error":
+      return "disabled";
+    case "idle":
+    case "bounce":
+    case "listen":
+    case "talk":
+    case "dash":
+      return "idle";
+  }
+}
+
+function resolveEyeConfig(
+  state: BotAvatarState,
+  shapeDef: (typeof BOT_SHAPES)[BotAvatarShape],
+): { readonly eyeY: number; readonly transform?: string } {
+  switch (state) {
+    case "bounce":
+      return { eyeY: shapeDef.eyeCenterY - 2.5 };
+    case "listen":
+      return { eyeY: shapeDef.eyeCenterY, transform: "translate(3.2, -0.4)" };
+    case "thinking":
+      return { eyeY: shapeDef.thinkingEyeY, transform: "translate(1.2, 0)" };
+    case "talk":
+      return { eyeY: shapeDef.eyeCenterY - 0.5, transform: "rotate(4 48 46)" };
+    case "happy":
+      return { eyeY: shapeDef.happyEyeY, transform: "rotate(-5 48 45)" };
+    case "dash":
+      return { eyeY: shapeDef.dashEyeY, transform: "translate(6.5, -0.5)" };
+    case "error":
+      return { eyeY: 57.5 };
+    case "idle":
+      return { eyeY: shapeDef.eyeCenterY };
+  }
+}
+
+function BotAvatarEyes({ state, eyeY }: { readonly state: BotAvatarState; readonly eyeY: number }) {
+  if (state === "happy") {
+    return (
+      <>
+        <path
+          d={`M 37.2 ${eyeY + 2} Q 41.2 ${eyeY - 3.8} 45.2 ${eyeY + 2}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        <path
+          d={`M 50.8 ${eyeY + 2} Q 54.8 ${eyeY - 3.8} 58.8 ${eyeY + 2}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+      </>
+    );
+  }
+
+  if (state === "error") {
+    return (
+      <>
+        <path
+          d={`M 36.5 ${eyeY + 1.5} L 43.2 ${eyeY - 1.5}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.7"
+          strokeLinecap="round"
+        />
+        <path
+          d={`M 52.8 ${eyeY - 1.5} L 59.5 ${eyeY + 1.5}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.7"
+          strokeLinecap="round"
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <rect x={38.4} y={eyeY - 6} width={5.6} height={12} rx={2.8} fill="currentColor" />
+      <rect x={52.0} y={eyeY - 6} width={5.6} height={12} rx={2.8} fill="currentColor" />
+    </>
+  );
+}
+
+const STARBURST_RAYS = [
+  [0, -1],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [1, 0],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [0, 1],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+  [-1, 0],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+] as const;
+
+function BotAvatarHeroVfx({
+  state,
+  vfxColor,
+}: {
+  readonly state: BotAvatarState;
+  readonly vfxColor: string;
+}) {
+  switch (state) {
+    case "bounce":
+      return (
+        <g
+          data-bot-vfx="bounce"
+          className="bot-avatar-vfx bot-avatar-vfx-bounce"
+          stroke={vfxColor}
+          strokeLinecap="round"
+        >
+          <line x1={43} y1={72.8} x2={43} y2={78.5} strokeWidth={1.7} strokeOpacity={0.58} />
+          <line x1={48} y1={71.5} x2={48} y2={80} strokeWidth={1.9} strokeOpacity={0.78} />
+          <line x1={53} y1={72.8} x2={53} y2={78.3} strokeWidth={1.7} strokeOpacity={0.58} />
+        </g>
+      );
+    case "listen":
+      return (
+        <g
+          data-bot-vfx="listen"
+          className="bot-avatar-vfx bot-avatar-vfx-wave"
+          fill="none"
+          stroke={vfxColor}
+          strokeLinecap="round"
+        >
+          <path d="M 76.5 39.5 A 12 12 0 0 1 76.5 52.5" strokeWidth={2.3} strokeOpacity={0.88} />
+          <path d="M 81.5 36.2 A 16.5 16.5 0 0 1 81.5 55.8" strokeWidth={2.1} strokeOpacity={0.6} />
+          <path d="M 86.5 33.2 A 21 21 0 0 1 86.5 58.8" strokeWidth={1.9} strokeOpacity={0.34} />
+        </g>
+      );
+    case "thinking":
+      return (
+        <g data-bot-vfx="thinking" className="bot-avatar-vfx bot-avatar-orbit">
+          <path
+            d="M 60 9.4 C 67 10.4 69 13.7 64 16.4 C 57.5 19.7 40 19.7 32.5 16.4 C 26 13.4 28.5 9.4 38 8.4"
+            fill="none"
+            stroke={vfxColor}
+            strokeWidth={1.9}
+            strokeLinecap="round"
+            strokeOpacity={0.72}
+          />
+          <path
+            d="M 60.8 6.8 L 58.2 9.4 L 61.5 11.4"
+            fill="none"
+            stroke={vfxColor}
+            strokeWidth={1.9}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeOpacity={0.82}
+          />
+          <circle cx={38.5} cy={18} r={2.5} fill={vfxColor} />
+          <circle cx={56} cy={8.4} r={1.8} fill={vfxColor} fillOpacity={0.85} />
+        </g>
+      );
+    case "talk":
+      return (
+        <g
+          data-bot-vfx="talk"
+          className="bot-avatar-vfx bot-avatar-vfx-wave"
+          fill="none"
+          stroke={vfxColor}
+          strokeLinecap="round"
+        >
+          <path d="M 20.5 37 A 16 16 0 0 0 20.5 55" strokeWidth={2.3} strokeOpacity={0.85} />
+          <path d="M 16 32.5 A 22 22 0 0 0 16 59.5" strokeWidth={2.1} strokeOpacity={0.55} />
+          <path d="M 11.5 28 A 28 28 0 0 0 11.5 64" strokeWidth={1.9} strokeOpacity={0.3} />
+          <path d="M 75.5 37 A 16 16 0 0 1 75.5 55" strokeWidth={2.3} strokeOpacity={0.85} />
+          <path d="M 80 32.5 A 22 22 0 0 1 80 59.5" strokeWidth={2.1} strokeOpacity={0.55} />
+          <path d="M 84.5 28 A 28 28 0 0 1 84.5 64" strokeWidth={1.9} strokeOpacity={0.3} />
+        </g>
+      );
+    case "happy":
+      return (
+        <g data-bot-vfx="happy" className="bot-avatar-vfx bot-avatar-vfx-sparkle">
+          <path
+            d="M 16 41.5 L 17.4 45.6 L 21.5 47 L 17.4 48.4 L 16 52.5 L 14.6 48.4 L 10.5 47 L 14.6 45.6 Z"
+            fill={vfxColor}
+            fillOpacity={0.85}
+          />
+          <g stroke={vfxColor} strokeWidth={1.9} strokeLinecap="round" strokeOpacity={0.88}>
+            {STARBURST_RAYS.map(([dx, dy]) => (
+              <line
+                key={`${dx},${dy}`}
+                x1={76.5 + dx * 4.2}
+                y1={19.5 + dy * 4.2}
+                x2={76.5 + dx * 7.8}
+                y2={19.5 + dy * 7.8}
+              />
+            ))}
+          </g>
+          <path
+            d="M 84 29.8 L 85 33 L 88.2 34 L 85 35 L 84 38.2 L 83 35 L 79.8 34 L 83 33 Z"
+            fill={vfxColor}
+            fillOpacity={0.68}
+          />
+        </g>
+      );
+    case "dash":
+      return (
+        <g data-bot-vfx="dash" className="bot-avatar-vfx bot-avatar-vfx-trail" fill={vfxColor}>
+          <path d="M 9 33.5 L 25 32.3 L 25 34.7 Z" fillOpacity={0.72} />
+          <path d="M 5 40.5 L 22 39.2 L 22 41.8 Z" fillOpacity={0.84} />
+          <path d="M 7.5 48.5 L 23.5 47.3 L 23.5 49.7 Z" fillOpacity={0.64} />
+          <path d="M 12.5 55.5 L 26 54.5 L 26 56.5 Z" fillOpacity={0.46} />
+        </g>
+      );
+    case "error":
+      return (
+        <g data-bot-vfx="error" transform="rotate(14 73 27)">
+          <g className="bot-avatar-vfx bot-avatar-vfx-question">
+            <path
+              d="M 69.2 22.8 C 69.2 19.5 72.2 17.8 75 18.2 C 77.6 18.6 79 20.6 78.6 22.8 C 78.2 25 75.5 25.8 74.2 27.6 C 73.6 28.4 73.5 29.4 73.5 30.2"
+              fill="none"
+              stroke={vfxColor}
+              strokeWidth={3.1}
+              strokeLinecap="round"
+            />
+            <circle cx={73.5} cy={35} r={1.9} fill={vfxColor} />
+          </g>
+        </g>
+      );
+    case "idle":
+      return null;
+  }
+}
+
 export function BotAvatar({
   avatar = DEFAULT_BOT_AVATAR,
-  mood = "idle",
+  state,
+  mood,
   interactive = false,
   motion = "none",
   gaze,
+  detail = "compact",
   className,
 }: {
   readonly avatar?: BotAvatarStyle | undefined;
+  readonly state?: BotAvatarState | undefined;
   readonly mood?: BotAvatarMood | undefined;
   readonly interactive?: boolean | undefined;
   readonly motion?: BotAvatarMotion | undefined;
   readonly gaze?: { readonly x: number; readonly y: number } | undefined;
+  readonly detail?: BotAvatarDetail | undefined;
   readonly className?: string;
 }) {
   const uid = useId();
-  const bodyGradientId = `${uid}-body`;
-  const sheenGradientId = `${uid}-sheen`;
-  const palette = PALETTES[avatar.color];
-  const shapePath = SHAPES[avatar.shape];
+  const faceGradientId = `${uid}-face`;
+  const shadowGradientId = `${uid}-shadow`;
+  const palette = BOT_PALETTES[avatar.color] ?? BOT_PALETTES.indigo;
+  const shapeDef = BOT_SHAPES[avatar.shape] ?? BOT_SHAPES.hexagon;
+  const resolvedState = state ?? moodToState(mood);
+  const resolvedMood = mood ?? stateToMood(resolvedState);
+  const isHero = detail === "hero";
+  const silhouette = resolveSilhouette(shapeDef, resolvedState);
+  const eyeConfig = resolveEyeConfig(resolvedState, shapeDef);
+
+  const poseTransform =
+    resolvedState === "listen"
+      ? `rotate(10 ${shapeDef.listenPivot[0]} ${shapeDef.listenPivot[1]})`
+      : resolvedState === "thinking"
+        ? "rotate(6 48 50)"
+        : resolvedState === "error" && isHero
+          ? "translate(0 8.5)"
+          : undefined;
+
+  const shadowRx =
+    resolvedState === "error"
+      ? 26.5
+      : resolvedState === "bounce"
+        ? shapeDef.shadowRx * 0.72
+        : shapeDef.shadowRx;
+  const shadowRy = resolvedState === "error" ? 4.3 : resolvedState === "bounce" ? 2.6 : 3.5;
+
   const faceStyle =
     gaze !== undefined
       ? ({
-          "--bot-gaze-x": `${(clampUnit(gaze.x) * 2.1).toFixed(2)}px`,
-          "--bot-gaze-y": `${(clampUnit(gaze.y) * 1.5).toFixed(2)}px`,
+          "--bot-gaze-x": `${(clampUnit(gaze.x) * 3.8).toFixed(2)}px`,
+          "--bot-gaze-y": `${(clampUnit(gaze.y) * 2.6).toFixed(2)}px`,
         } as CSSProperties)
       : undefined;
 
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 32 32"
+      viewBox={isHero ? "0 0 96 96" : "10 5 76 76"}
       data-bot-avatar=""
       data-bot-color={avatar.color}
       data-bot-shape={avatar.shape}
-      data-bot-mood={mood}
+      data-bot-state={resolvedState}
+      data-bot-mood={resolvedMood}
+      data-bot-detail={detail}
       data-bot-interactive={interactive ? "true" : undefined}
       data-bot-motion={motion !== "none" ? motion : undefined}
       className={cn(
-        "bot-avatar size-8 shrink-0 text-zinc-25",
-        mood === "disabled" && "opacity-65 saturate-75",
+        "bot-avatar size-8 shrink-0 text-white",
+        mood === "disabled" && state === undefined && "opacity-80 saturate-75",
         className,
       )}
     >
       <defs>
-        <linearGradient id={bodyGradientId} x1="20%" y1="5%" x2="80%" y2="95%">
+        <linearGradient id={faceGradientId} x1="20%" y1="8%" x2="82%" y2="92%">
           <stop offset="0%" stopColor={palette.top} />
-          <stop offset="52%" stopColor={palette.base} />
-          <stop offset="100%" stopColor={palette.deep} />
+          <stop offset="100%" stopColor={palette.face} />
         </linearGradient>
-        <radialGradient id={sheenGradientId} cx="32%" cy="22%" r="60%">
-          <stop offset="0%" stopColor="var(--color-zinc-25)" stopOpacity="0.34" />
-          <stop offset="62%" stopColor="var(--color-zinc-25)" stopOpacity="0.06" />
-          <stop offset="100%" stopColor="var(--color-zinc-25)" stopOpacity="0" />
-        </radialGradient>
+        {isHero ? (
+          <radialGradient id={shadowGradientId} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="var(--color-black)" stopOpacity="1" />
+            <stop offset="68%" stopColor="var(--color-black)" stopOpacity="0.65" />
+            <stop offset="100%" stopColor="var(--color-black)" stopOpacity="0" />
+          </radialGradient>
+        ) : null}
       </defs>
 
-      <path d={shapePath} fill={`url(#${bodyGradientId})`} />
-      <path d={shapePath} fill={`url(#${sheenGradientId})`} />
-      <path
-        d={shapePath}
-        fill="none"
-        stroke="var(--color-zinc-25)"
-        strokeOpacity="0.22"
-        strokeWidth="0.9"
-      />
-
-      <g className="bot-avatar-face" style={faceStyle}>
-        {mood !== "disabled" ? (
-          <>
-            <ellipse
-              cx="8.6"
-              cy="19.3"
-              rx="1.8"
-              ry="1.05"
-              fill={palette.cheek}
-              fillOpacity={mood === "happy" ? "0.52" : "0.28"}
-            />
-            <ellipse
-              cx="23.4"
-              cy="19.3"
-              rx="1.8"
-              ry="1.05"
-              fill={palette.cheek}
-              fillOpacity={mood === "happy" ? "0.52" : "0.28"}
-            />
-          </>
-        ) : null}
-
-        <g className="bot-avatar-eyes">
-          {mood === "happy" ? (
-            <>
-              <path
-                d="M9.6 15.8 Q11.6 12.6 13.6 15.8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.15"
-                strokeLinecap="round"
-              />
-              <path
-                d="M18.4 15.8 Q20.4 12.6 22.4 15.8"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.15"
-                strokeLinecap="round"
-              />
-            </>
-          ) : mood === "disabled" ? (
-            <>
-              <path
-                d="M9.7 15.3 Q11.6 17.2 13.5 15.3"
-                fill="none"
-                stroke="currentColor"
-                strokeOpacity="0.78"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-              <path
-                d="M18.5 15.3 Q20.4 17.2 22.3 15.3"
-                fill="none"
-                stroke="currentColor"
-                strokeOpacity="0.78"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-            </>
-          ) : mood === "thinking" ? (
-            <>
-              <rect x="10.4" y="13.2" width="2.8" height="4.2" rx="1.4" fill="currentColor" />
-              <rect x="19.2" y="12.3" width="2.8" height="4.2" rx="1.4" fill="currentColor" />
-              <circle cx="12.2" cy="14.3" r="0.6" fill={palette.deep} fillOpacity="0.55" />
-              <circle cx="21" cy="13.4" r="0.6" fill={palette.deep} fillOpacity="0.55" />
-            </>
-          ) : (
-            <>
-              <rect x="10.2" y="12.9" width="2.9" height="4.6" rx="1.45" fill="currentColor" />
-              <rect x="18.9" y="12.9" width="2.9" height="4.6" rx="1.45" fill="currentColor" />
-              <circle cx="11.15" cy="14.1" r="0.62" fill="var(--color-zinc-25)" fillOpacity="0.9" />
-              <circle cx="19.85" cy="14.1" r="0.62" fill="var(--color-zinc-25)" fillOpacity="0.9" />
-            </>
-          )}
+      {isHero ? (
+        <g className="bot-avatar-shadow-wrap">
+          <ellipse
+            data-bot-shadow=""
+            cx={48}
+            cy={84}
+            rx={shadowRx}
+            ry={shadowRy}
+            fill={`url(#${shadowGradientId})`}
+            className="bot-avatar-shadow"
+          />
         </g>
+      ) : null}
 
-        {mood === "happy" ? (
-          <path
-            d="M12.3 20.1 Q16 23.6 19.7 20.1"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-          />
-        ) : mood === "thinking" ? (
-          <circle
-            cx="16.4"
-            cy="21.4"
-            r="1.45"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.82"
-            strokeWidth="1.45"
-          />
-        ) : mood === "disabled" ? (
-          <path
-            d="M13.6 21.1h4.8"
-            stroke="currentColor"
-            strokeOpacity="0.55"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-          />
-        ) : (
-          <path
-            d="M13.2 20.7 Q16 22.7 18.8 20.7"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.82"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-          />
-        )}
+      {isHero ? <BotAvatarHeroVfx state={resolvedState} vfxColor={palette.vfx} /> : null}
+
+      <g className="bot-avatar-rig">
+        <g transform={poseTransform}>
+          <path d={silhouette.bevel} fill={palette.bevel} />
+          <path d={silhouette.face} fill={`url(#${faceGradientId})`} />
+          {silhouette.specular ? (
+            <path
+              d={silhouette.specular}
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity={0.34}
+              strokeWidth={2.3}
+              strokeLinecap="round"
+            />
+          ) : null}
+
+          <g className="bot-avatar-face" style={faceStyle}>
+            <g transform={eyeConfig.transform}>
+              <g className="bot-avatar-eyes">
+                <BotAvatarEyes state={resolvedState} eyeY={eyeConfig.eyeY} />
+              </g>
+            </g>
+          </g>
+        </g>
       </g>
     </svg>
   );

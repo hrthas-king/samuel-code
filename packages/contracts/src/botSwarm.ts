@@ -110,7 +110,7 @@ export type BotRole = typeof BotRole.Type;
 export const BotMemoryScope = Schema.Literals(["bot_private", "project_shared", "user_global"]);
 export type BotMemoryScope = typeof BotMemoryScope.Type;
 
-export const BotAvatarColor = Schema.Literals([
+export const LEGACY_BOT_COLORS = [
   "slate",
   "indigo",
   "teal",
@@ -118,12 +118,53 @@ export const BotAvatarColor = Schema.Literals([
   "rose",
   "plum",
   "blue",
+] as const;
+export const LEGACY_BOT_SHAPES = ["hexagon", "drop", "capsule", "diamond"] as const;
+
+export const BotAvatarColor = Schema.Literals([
+  ...LEGACY_BOT_COLORS,
+  "orange",
+  "coral",
+  "emerald",
+  "cyan",
+  "violet",
+  "gold",
 ]);
 export type BotAvatarColor = typeof BotAvatarColor.Type;
-export const BotAvatarShape = Schema.Literals(["hexagon", "drop", "capsule", "diamond"]);
+export const BotAvatarShape = Schema.Literals([
+  ...LEGACY_BOT_SHAPES,
+  "sphere",
+  "triangle",
+  "oval",
+  "cube",
+]);
 export type BotAvatarShape = typeof BotAvatarShape.Type;
 export const BotAvatarStyle = Schema.Struct({ color: BotAvatarColor, shape: BotAvatarShape });
 export type BotAvatarStyle = typeof BotAvatarStyle.Type;
+
+export const BotAvatarState = Schema.Literals([
+  "idle",
+  "bounce",
+  "listen",
+  "thinking",
+  "talk",
+  "happy",
+  "dash",
+  "error",
+]);
+export type BotAvatarState = typeof BotAvatarState.Type;
+
+export const MINIMALIST_BOT_AVATAR_PRESETS = [
+  { shape: "sphere", color: "orange" },
+  { shape: "triangle", color: "blue" },
+  { shape: "oval", color: "coral" },
+  { shape: "cube", color: "emerald" },
+  { shape: "capsule", color: "violet" },
+  { shape: "drop", color: "cyan" },
+  { shape: "diamond", color: "gold" },
+] as const satisfies readonly BotAvatarStyle[];
+export const MINIMALIST_BOT_SHAPES = MINIMALIST_BOT_AVATAR_PRESETS.map(({ shape }) => shape);
+export const MINIMALIST_BOT_COLORS = MINIMALIST_BOT_AVATAR_PRESETS.map(({ color }) => color);
 
 export const BotSkillSource = Schema.Literals(["harness", "project", "global"]);
 export type BotSkillSource = typeof BotSkillSource.Type;

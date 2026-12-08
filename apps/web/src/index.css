@@ -2633,19 +2633,271 @@ code {
   }
 }
 
-@keyframes bot-avatar-nod {
-  0%,
-  100% {
-    transform: translateY(0) rotate(0deg);
+@keyframes bot-avatar-bounce {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  20% {
+    transform: translateY(2.5px) scale(1.1, 0.88);
   }
   50% {
-    transform: translateY(-2px) rotate(3deg);
+    transform: translateY(-5.5px) scale(0.93, 1.08);
+  }
+  78% {
+    transform: translateY(1px) scale(1.04, 0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes bot-avatar-bounce-compact {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  20% {
+    transform: translateY(1.8px) scale(1.08, 0.9);
+  }
+  50% {
+    transform: translateY(-4px) scale(0.94, 1.06);
+  }
+  78% {
+    transform: translateY(0.8px) scale(1.03, 0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes bot-avatar-bounce-shadow {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.76);
+  }
+}
+
+@keyframes bot-avatar-bounce-trails {
+  0% {
+    opacity: 0.2;
+    transform: translateY(4px);
+  }
+  45% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bot-avatar-listen {
+  0% {
+    transform: translateX(0) scale(1, 1);
+  }
+  38% {
+    transform: translateX(1.5px) scale(0.96, 1.04);
+  }
+  72% {
+    transform: translateX(0.6px) scale(1.02, 0.98);
+  }
+  100% {
+    transform: translateX(0) scale(1, 1);
+  }
+}
+
+@keyframes bot-avatar-think {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+  }
+  35% {
+    transform: translateY(1px) scale(1.04, 0.95) rotate(-3deg);
+  }
+  70% {
+    transform: translateY(-1.5px) scale(0.98, 1.02) rotate(2.5deg);
+  }
+}
+
+@keyframes bot-avatar-orbit {
+  0% {
+    opacity: 0.72;
+    transform: rotate(-12deg) scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: rotate(10deg) scale(1.03);
+  }
+  100% {
+    opacity: 0.88;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+@keyframes bot-avatar-talk {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  35% {
+    transform: scale(1.06, 0.93);
+  }
+  70% {
+    transform: scale(0.97, 1.05);
+  }
+}
+
+@keyframes bot-avatar-wave-pulse {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bot-avatar-happy {
+  0% {
+    transform: scale(1.08, 0.91) rotate(-3deg);
+  }
+  42% {
+    transform: translateY(-4px) scale(0.95, 1.07) rotate(4deg);
+  }
+  76% {
+    transform: translateY(0.8px) scale(1.03, 0.97) rotate(-1.5deg);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes bot-avatar-sparkle-pop {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.65);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bot-avatar-dash {
+  0% {
+    transform: translateX(-2px) scale(0.93, 1.06);
+  }
+  45% {
+    transform: translateX(4px) scale(1.08, 0.92);
+  }
+  100% {
+    transform: translateX(0) scale(1, 1);
+  }
+}
+
+@keyframes bot-avatar-dash-compact {
+  0% {
+    transform: translateX(-1.5px) scale(0.94, 1.05);
+  }
+  45% {
+    transform: translateX(2.5px) scale(1.06, 0.94);
+  }
+  100% {
+    transform: translateX(0) scale(1, 1);
+  }
+}
+
+@keyframes bot-avatar-trail-zip {
+  0% {
+    opacity: 0.2;
+    transform: translateX(6px);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-2.5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes bot-avatar-slump {
+  0% {
+    transform: translateY(-2px) scale(0.96, 1.05);
+  }
+  55% {
+    transform: translateY(0.8px) scale(1.03, 0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes bot-avatar-question-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(3px) scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
 .bot-avatar {
   transform-origin: center;
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bot-avatar-rig {
+  transform-box: fill-box;
+  transform-origin: 50% 85%;
+}
+
+.bot-avatar-shadow-wrap {
+  opacity: 0.15;
+
+  @variant dark {
+    opacity: 0.45;
+  }
+}
+
+.bot-avatar-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.bot-avatar-vfx,
+.bot-avatar-vfx-wave,
+.bot-avatar-vfx-sparkle,
+.bot-avatar-vfx-trail,
+.bot-avatar-vfx-question {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.bot-avatar-orbit {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .bot-avatar-eyes {
@@ -2663,8 +2915,10 @@ code {
   transform: translateY(-1.5px) scale(1.06) rotate(-3deg);
 }
 
-.bot-avatar[data-bot-interactive="true"]:hover .bot-avatar-eyes,
-.group:hover .bot-avatar[data-bot-interactive="true"] .bot-avatar-eyes {
+.bot-avatar[data-bot-interactive="true"]:not([data-bot-state="error"]):hover .bot-avatar-eyes,
+.group:hover
+  .bot-avatar[data-bot-interactive="true"]:not([data-bot-state="error"])
+  .bot-avatar-eyes {
   animation: bot-avatar-blink 260ms ease-in-out 1;
 }
 
@@ -2676,8 +2930,74 @@ code {
   animation: bot-avatar-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
-.bot-avatar[data-bot-mood="thinking"] {
-  animation: bot-avatar-nod 520ms ease-in-out 2;
+.bot-avatar[data-bot-state="bounce"] .bot-avatar-rig {
+  animation: bot-avatar-bounce 540ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-detail="compact"][data-bot-state="bounce"] .bot-avatar-rig {
+  animation: bot-avatar-bounce-compact 540ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-state="bounce"] .bot-avatar-shadow {
+  animation: bot-avatar-bounce-shadow 540ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-state="bounce"] .bot-avatar-vfx-bounce {
+  animation: bot-avatar-bounce-trails 540ms ease-out 1;
+}
+
+.bot-avatar[data-bot-state="listen"] .bot-avatar-rig {
+  animation: bot-avatar-listen 440ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-state="listen"] .bot-avatar-vfx-wave {
+  animation: bot-avatar-wave-pulse 460ms ease-out 2;
+}
+
+.bot-avatar[data-bot-state="thinking"] .bot-avatar-rig {
+  transform-origin: 50% 65%;
+  animation: bot-avatar-think 780ms ease-in-out 3;
+}
+
+.bot-avatar[data-bot-state="thinking"] .bot-avatar-orbit {
+  animation: bot-avatar-orbit 1100ms ease-in-out 2;
+}
+
+.bot-avatar[data-bot-state="talk"] .bot-avatar-rig {
+  animation: bot-avatar-talk 320ms cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+
+.bot-avatar[data-bot-state="talk"] .bot-avatar-vfx-wave {
+  animation: bot-avatar-wave-pulse 340ms ease-out 2;
+}
+
+.bot-avatar[data-bot-state="happy"] .bot-avatar-rig {
+  animation: bot-avatar-happy 520ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-state="happy"] .bot-avatar-vfx-sparkle {
+  animation: bot-avatar-sparkle-pop 460ms ease-out 1;
+}
+
+.bot-avatar[data-bot-state="dash"] .bot-avatar-rig {
+  transform-origin: 55% 60%;
+  animation: bot-avatar-dash 440ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-detail="compact"][data-bot-state="dash"] .bot-avatar-rig {
+  animation: bot-avatar-dash-compact 440ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-state="dash"] .bot-avatar-vfx-trail {
+  animation: bot-avatar-trail-zip 440ms ease-out 1;
+}
+
+.bot-avatar[data-bot-state="error"] .bot-avatar-rig {
+  animation: bot-avatar-slump 380ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-state="error"] .bot-avatar-vfx-question {
+  animation: bot-avatar-question-pop 380ms ease-out 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2695,11 +3015,21 @@ code {
     transform: none;
   }
 
-  .bot-avatar[data-bot-interactive="true"]:hover .bot-avatar-eyes,
-  .group:hover .bot-avatar[data-bot-interactive="true"] .bot-avatar-eyes,
+  .bot-avatar[data-bot-interactive="true"]:not([data-bot-state="error"]):hover .bot-avatar-eyes,
+  .group:hover
+    .bot-avatar[data-bot-interactive="true"]:not([data-bot-state="error"])
+    .bot-avatar-eyes,
   .bot-avatar[data-bot-motion="hop"],
   .bot-avatar[data-bot-motion="pop"],
-  .bot-avatar[data-bot-mood="thinking"] {
+  .bot-avatar[data-bot-state] .bot-avatar-rig,
+  .bot-avatar[data-bot-detail][data-bot-state] .bot-avatar-rig,
+  .bot-avatar[data-bot-state] .bot-avatar-shadow,
+  .bot-avatar[data-bot-state] .bot-avatar-orbit,
+  .bot-avatar[data-bot-state] .bot-avatar-vfx,
+  .bot-avatar[data-bot-state] .bot-avatar-vfx-wave,
+  .bot-avatar[data-bot-state] .bot-avatar-vfx-sparkle,
+  .bot-avatar[data-bot-state] .bot-avatar-vfx-trail,
+  .bot-avatar[data-bot-state] .bot-avatar-vfx-question {
     animation: none;
   }
 }

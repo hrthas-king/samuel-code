@@ -447,4 +447,32 @@ describe("workspace area focus", () => {
     expect(document.activeElement).toBe(home);
     expect(outline(), "F6 onto the only, already focused area shows no ring").toBe("solid");
   });
+
+  it("visits a collapsed collapsible='icon' sidebar during F6/Shift+F6 while skipping collapsed offcanvas sidebars", () => {
+    using fixture = setup();
+    const iconSidebar = fixture.append(
+      '<div data-slot="sidebar" data-state="collapsed" data-collapsible="icon" data-workspace-area="sidebar" data-workspace-order="0" tabindex="-1" style="width: 80px; height: 200px"><button type="button">Bot rail item</button></div>',
+    );
+    const iconButton = iconSidebar.querySelector("button")!;
+    const composer = fixture.area("composer", 2);
+    const panel = fixture.area("panel", 3);
+
+    composer.button.focus();
+    expect(fixture.controller.move(-1)).toBe(true);
+    expect(document.activeElement).toBe(iconButton);
+
+    expect(fixture.controller.move(1)).toBe(true);
+    expect(document.activeElement).toBe(composer.button);
+    expect(fixture.controller.move(1)).toBe(true);
+    expect(document.activeElement).toBe(panel.button);
+    expect(fixture.controller.move(1)).toBe(true);
+    expect(document.activeElement).toBe(iconButton);
+
+    iconSidebar.dataset.collapsible = "offcanvas";
+    composer.button.focus();
+    expect(fixture.controller.move(-1)).toBe(true);
+    expect(document.activeElement).toBe(panel.button);
+    expect(fixture.controller.move(1)).toBe(true);
+    expect(document.activeElement).toBe(composer.button);
+  });
 });

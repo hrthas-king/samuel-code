@@ -21669,5 +21669,12 @@
   "4f1612f4a6ddef8a": "Delivered to",
   "92bb31154ef0b546": "Group Chat",
   "45c8e1486dadbfb0": "Open Bot inspector",
-  "1004ba0541754f52": "Connect an environment to manage Bots."
+  "1004ba0541754f52": "Connect an environment to manage Bots.",
+  "c1606c16cd24ddd7": [["effort"], " selected effort"],
+  "ea2e5160f408cefd": "Calm",
+  "8401b5b3c69d92be": "Playful",
+  "56fa6cae95ed7c8e": "Interact with Bot avatar",
+  "e408c57aea8cdeb9": "Identity",
+  "5bc313bb8e22a8be": "Click the avatar to preview its reaction",
+  "2a72e3ce2837ec03": "Live quota is read from the local Antigravity CLI account (agy usage)."
 }

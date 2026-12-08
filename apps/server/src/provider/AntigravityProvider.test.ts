@@ -140,6 +140,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+    readonly checkUsageLimits?: Ref.Ref<Effect.Effect<ServerProvider["usageLimits"]>>;
   } = {},
 ) {
   const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
@@ -150,6 +151,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     Deferred.await(initialProbe),
   );
   const safety = yield* Ref.make<Effect.Effect<boolean>>(Effect.succeed(options.safe ?? true));
+  const usageLimitsProbe = options.checkUsageLimits;
   const provider = yield* makeAntigravityProvider(
     decodeSettings({ enabled: options.enabled ?? true, customModels: ["do-not-seed-me"] }),
     {
@@ -157,6 +159,9 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
+        : {}),
+      ...(usageLimitsProbe
+        ? { checkUsageLimits: Ref.get(usageLimitsProbe).pipe(Effect.flatten) }
         : {}),
       rememberRuntimeModes: (modes) => Ref.update(savedRuntimeModes, (saved) => [...saved, modes]),
       probe: Ref.update(probeCalls, (count) => count + 1).pipe(
@@ -1029,6 +1034,93 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect(snapshot.slashCommands).toEqual(expectedCommands);
       expect(yield* Ref.get(harness.probeCalls)).toBe(1);
     }),
+  );
+
+  it.effect(
+    "preserves refreshed usage limits across getSnapshot and routine health checks, and withdraws on unsupported or sign-out",
+    () =>
+      Effect.gen(function* () {
+        const goodLimits = {
+          checkedAt: "2026-12-08T02:00:00.000Z",
+          windows: [
+            {
+              id: "gemini-5h",
+              kind: "session" as const,
+              label: "Gemini Models · 5h",
+              usedPercent: 18,
+              windowDurationMins: 300,
+            },
+          ],
+        };
+        const usageProbe = yield* Ref.make<Effect.Effect<ServerProvider["usageLimits"]>>(
+          Effect.succeed(goodLimits),
+        );
+        const harness = yield* makeHarness({ checkUsageLimits: usageProbe });
+        yield* harness.initialize;
+        yield* harness.provider.onSessionStarted(started, "/workspace");
+
+        yield* harness.provider.snapshot.refreshUsage!;
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(goodLimits);
+
+        // Routine health check must keep previously published usage limits.
+        yield* harness.provider.snapshot.refresh;
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(goodLimits);
+
+        // Transient probe failure retains last good reading.
+        yield* Ref.set(
+          usageProbe,
+          Effect.succeed({
+            checkedAt: "2026-12-08T02:05:00.000Z",
+            windows: [],
+            unavailable: { reason: "probeFailed" as const },
+          }),
+        );
+        yield* harness.provider.snapshot.refreshUsage!;
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(goodLimits);
+
+        // Explicit withdrawal replaces the prior reading with bare unsupported.
+        const withdrawn = {
+          checkedAt: "2026-12-08T02:06:00.000Z",
+          windows: [],
+          unavailable: { reason: "unsupported" as const },
+        };
+        yield* Ref.set(usageProbe, Effect.succeed(withdrawn));
+        yield* harness.provider.snapshot.refreshUsage!;
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(withdrawn);
+
+        // Restoring good limits then signing out immediately hides them on both getter and published stream,
+        // and neither re-login nor a subsequent transient probe failure resurrects the pre-signout reading.
+        yield* Ref.set(usageProbe, Effect.succeed(goodLimits));
+        yield* harness.provider.snapshot.refreshUsage!;
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(goodLimits);
+
+        const signedOutPublish = yield* harness.nextPublish(
+          (snapshot) => snapshot.auth.status === "unauthenticated",
+        );
+        yield* harness.provider.onSignedOut;
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
+        expect((yield* signedOutPublish)?.usageLimits).toBeUndefined();
+
+        const reAuthedPublish = yield* harness.nextPublish(
+          (snapshot) => snapshot.auth.status === "authenticated",
+        );
+        yield* harness.provider.onSessionStarted(started, "/workspace");
+        expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toBeUndefined();
+        expect((yield* reAuthedPublish)?.usageLimits).toBeUndefined();
+
+        yield* Ref.set(
+          usageProbe,
+          Effect.succeed({
+            checkedAt: "2026-12-08T02:10:00.000Z",
+            windows: [],
+            unavailable: { reason: "probeFailed" as const },
+          }),
+        );
+        yield* harness.provider.snapshot.refreshUsage!;
+        const afterFailedProbe = yield* harness.provider.snapshot.getSnapshot;
+        expect(afterFailedProbe.usageLimits?.windows).toEqual([]);
+        expect(afterFailedProbe.usageLimits?.unavailable?.reason).toBe("probeFailed");
+      }),
   );
 });
 

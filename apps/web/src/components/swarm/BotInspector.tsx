@@ -30,9 +30,32 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Sheet, SheetPopup, SheetTitle } from "../ui/sheet";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
-import { BotAvatar, BOT_AVATAR_COLORS, BOT_AVATAR_SHAPES, DEFAULT_BOT_AVATAR } from "./BotAvatar";
+import {
+  BotAvatar,
+  botAvatarGlowColor,
+  BOT_AVATAR_COLORS,
+  BOT_AVATAR_SHAPES,
+  DEFAULT_BOT_AVATAR,
+} from "./BotAvatar";
 import { BotContextPanel, type BotWorkspaceProject } from "./BotContextPanel";
-import { BotField, BotModelBinding, BOT_ROLES, defaultBotModel } from "./BotIdentityFields";
+import {
+  BotField,
+  BotModelBinding,
+  BOT_ROLES,
+  defaultBotModel,
+  providerLabel,
+} from "./BotIdentityFields";
+
+export interface BotDraftPreview {
+  readonly name: string;
+  readonly groupName: string;
+  readonly description: string;
+  readonly role: BotRole;
+  readonly avatar: BotAvatarStyle;
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly model: string;
+  readonly hasMemoryOrSkills: boolean;
+}
 
 const COLOR_NAMES = {
   slate: msg("Slate"),
@@ -67,13 +90,26 @@ function AvatarPicker({
         render={
           <Button
             aria-label={gt`Change Bot avatar`}
-            size="icon-lg"
+            size="icon-xl"
             variant="ghost"
             disabled={!canEdit}
           />
         }
       >
-        <BotAvatar avatar={avatar} className="size-9" />
+        <span
+          className="relative flex size-12 items-center justify-center rounded-2xl transition-transform"
+          style={{
+            background: `radial-gradient(circle at 50% 45%, ${botAvatarGlowColor(avatar.color)}, transparent 72%)`,
+          }}
+        >
+          <BotAvatar
+            key={`${avatar.color}-${avatar.shape}`}
+            avatar={avatar}
+            interactive
+            motion="pop"
+            className="size-10"
+          />
+        </span>
       </PopoverTrigger>
       <PopoverPopup className="w-fit" align="start">
         <div className="space-y-2 p-2">
@@ -117,7 +153,7 @@ function AvatarPicker({
   );
 }
 
-function initialBinding(bot: BotDefinition | undefined) {
+export function createInitialBotDraft(bot: BotDefinition | undefined) {
   return {
     name: bot?.name ?? "",
     groupName: bot?.groupName ?? "",
@@ -137,8 +173,33 @@ function initialBinding(bot: BotDefinition | undefined) {
   };
 }
 
+export type BotDraft = ReturnType<typeof createInitialBotDraft>;
+
+export function buildBotDraftPreview(
+  draft: BotDraft,
+  providers: readonly ServerProvider[],
+): BotDraftPreview {
+  const nextInstanceId =
+    draft.provider ??
+    providers.find((entry) => entry.enabled && entry.installed)?.instanceId ??
+    null;
+  const nextProvider = providers.find((entry) => entry.instanceId === nextInstanceId);
+  return {
+    name: draft.name,
+    groupName: draft.groupName,
+    description: draft.description,
+    role: draft.role,
+    avatar: draft.avatar,
+    providerInstanceId: nextInstanceId,
+    model: draft.model ?? defaultBotModel(nextProvider),
+    hasMemoryOrSkills: draft.memoryScopes.length > 0 || draft.skillBindings.length > 0,
+  };
+}
+
 export function BotInspector({
   bot,
+  draft,
+  onDraftChange,
   open,
   onClose,
   environmentId,
@@ -146,8 +207,11 @@ export function BotInspector({
   projects,
   groupNames,
   onSaved,
+  onStatusChanged,
 }: {
   readonly bot: BotDefinition | undefined;
+  readonly draft: BotDraft;
+  readonly onDraftChange: (updater: (current: BotDraft) => BotDraft) => void;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly environmentId: EnvironmentId;
@@ -155,12 +219,12 @@ export function BotInspector({
   readonly projects: readonly BotWorkspaceProject[];
   readonly groupNames: readonly string[];
   readonly onSaved: (bot: BotDefinition) => void;
+  readonly onStatusChanged: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const wide = useMediaQuery({ min: 1150 });
   const [tab, setTab] = useState<"identity" | "context">("identity");
-  const [draft, setDraft] = useState(() => initialBinding(bot));
   const [contextProject, setContextProject] = useState<ProjectId | null>(null);
   const [saving, setSaving] = useState(false);
   const canEdit = useAtomValue(botsUpsertCommand.permissionAtom(environmentId));
@@ -185,8 +249,9 @@ export function BotInspector({
     allowedContextProjects.find((project) => project.id === contextProject)?.id ??
     allowedContextProjects[0]?.id ??
     null;
-  const update = (fields: Partial<typeof draft>) =>
-    setDraft((current) => ({ ...current, ...fields }));
+  const update = (fields: Partial<BotDraft>) => {
+    onDraftChange((current) => ({ ...current, ...fields }));
+  };
   const changeProvider = (providerId: ProviderInstanceId) =>
     update({
       provider: providerId,
@@ -195,6 +260,7 @@ export function BotInspector({
     });
   const save = async () => {
     if (!canEdit || !draft.name.trim() || !model.trim() || !driverKind || !instanceId) return;
+    const submittedNote = draft.note;
     setSaving(true);
     const result = await saveBot({
       environmentId,
@@ -222,12 +288,14 @@ export function BotInspector({
           .filter(Boolean),
         memoryScopes: draft.memoryScopes,
         skillBindings: draft.skillBindings,
-        ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+        ...(submittedNote.trim() ? { note: submittedNote.trim() } : {}),
       },
     });
     setSaving(false);
     if (result._tag === "Success") {
-      update({ note: "" });
+      onDraftChange((current) =>
+        current.note === submittedNote ? { ...current, note: "" } : current,
+      );
       onSaved(result.value);
     }
   };
@@ -251,7 +319,7 @@ export function BotInspector({
         ) : null}
         <AvatarPicker
           avatar={draft.avatar}
-          canEdit={canEdit}
+          canEdit={canEdit && !saving}
           onChange={(avatar) => update({ avatar })}
         />
         {wide ? (
@@ -265,6 +333,11 @@ export function BotInspector({
           <Badge variant="secondary" size="sm">
             {m(BOT_ROLES[draft.role])}
           </Badge>
+          {!wide && draft.groupName.trim() ? (
+            <Badge variant="outline" size="sm">
+              {draft.groupName.trim()}
+            </Badge>
+          ) : null}
           {bot ? (
             <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Switch
@@ -275,13 +348,20 @@ export function BotInspector({
                     environmentId,
                     input: { botId: bot.botId, status: active ? "active" : "disabled" },
                   });
-                  if (result._tag === "Success") onSaved(result.value);
+                  if (result._tag === "Success") onStatusChanged();
                 }}
               />
               <T>Enabled</T>
             </label>
           ) : null}
         </div>
+        {!wide && (provider || driverKind) ? (
+          <div className="max-w-full truncate text-2xs text-muted-foreground">
+            {[provider ? providerLabel(provider) : driverKind, model.trim()]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+        ) : null}
         <div className="flex items-center gap-1">
           <Button
             size="xs"
@@ -306,7 +386,7 @@ export function BotInspector({
       <ScrollArea className="min-h-0 flex-1" observeContent>
         <div className="space-y-3 p-4">
           {tab === "identity" ? (
-            <fieldset disabled={!canEdit} className="min-w-0 space-y-3">
+            <fieldset disabled={!canEdit || saving} className="min-w-0 space-y-3">
               <BotField label={gt`Name`}>
                 <Input
                   aria-label={gt`Name`}
@@ -442,7 +522,7 @@ export function BotInspector({
               projects={allowedContextProjects}
               projectId={pickedProject}
               onProjectChange={setContextProject}
-              canEdit={canEdit}
+              canEdit={canEdit && !saving}
               memoryScopes={draft.memoryScopes}
               onMemoryScopesChange={(memoryScopes) => update({ memoryScopes })}
               skillBindings={draft.skillBindings}

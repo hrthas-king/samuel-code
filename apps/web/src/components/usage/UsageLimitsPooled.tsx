@@ -663,6 +663,11 @@ function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: nu
         />
         {label}
       </h2>
+      {pool.driver === "antigravity" ? (
+        <p className="text-xs text-muted-foreground">
+          <T>Live quota is read from the local Antigravity CLI account (agy usage).</T>
+        </p>
+      ) : null}
       {windows.map((window) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
@@ -698,7 +703,13 @@ export function UsageLimitsPooled({
   const externalLinks = collectExternalUsageLinks(presentations, m);
   const hasAntigravityWithoutLimits = [...presentations.values()].some(({ serverConfig }) =>
     serverConfig?.providers.some(
-      (provider) => provider.enabled && provider.driver === "antigravity" && !provider.usageLimits,
+      (provider) =>
+        provider.enabled &&
+        provider.driver === "antigravity" &&
+        (!provider.usageLimits ||
+          (provider.usageLimits.windows.length === 0 &&
+            provider.usageLimits.unavailable?.reason === "unsupported" &&
+            !provider.usageLimits.unavailable.message)),
     ),
   );
   return (

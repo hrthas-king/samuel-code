@@ -3,7 +3,10 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ModelSelection,
+  type ProviderOptionSelection,
+  type ServerProviderModel,
 } from "@samuel/contracts";
+import { createModelCapabilities } from "@samuel/shared/model";
 import { compileResolvedKeybindingsConfig } from "@samuel/shared/keybindings";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
@@ -15,6 +18,7 @@ import { act, fakeTimers, render } from "../../../test/render";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 
 it("keeps each registry image when adding a model from another ACP agent", async () => {
   const icons = [
@@ -386,4 +390,236 @@ it("opens the next provider's tooltip at once while moving down the picker sideb
   await userEvent.hover(second);
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
+});
+
+it("updates the active model row's effort badge when the composer effort changes", async () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const effortDescriptor = (currentValue: string) => ({
+    id: "effort",
+    label: "Effort",
+    type: "select" as const,
+    role: "reasoning" as const,
+    currentValue,
+    options: [
+      { id: "low", label: "Low" },
+      { id: "medium", label: "Medium" },
+      { id: "high", label: "High", isDefault: true },
+    ],
+  });
+  const models: ReadonlyArray<ServerProviderModel> = [
+    {
+      slug: "original",
+      name: "Original model",
+      isCustom: false,
+      capabilities: createModelCapabilities({ optionDescriptors: [effortDescriptor("high")] }),
+    },
+    {
+      slug: "second",
+      name: "Second model",
+      isCustom: false,
+      capabilities: createModelCapabilities({ optionDescriptors: [effortDescriptor("medium")] }),
+    },
+  ];
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("codex"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models,
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+  const levels = ["low", "medium", "high"] as const;
+
+  function Picker() {
+    const [modelOptions, setModelOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="original"
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={new Map([[instanceId, models]])}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={() => {}}
+        activeModelOptions={modelOptions}
+        effortColumn={
+          <div role="radiogroup" aria-label="Effort">
+            {levels.map((level) => (
+              <button
+                key={level}
+                type="button"
+                role="radio"
+                aria-checked={modelOptions.some(
+                  (option) => option.id === "effort" && option.value === level,
+                )}
+                data-effort-row
+                data-effort-level={level}
+                onClick={() => setModelOptions([{ id: "effort", value: level }])}
+              >
+                {level[0]!.toUpperCase() + level.slice(1)}
+              </button>
+            ))}
+          </div>
+        }
+      />
+    );
+  }
+
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <Picker />
+    </SharedTooltipProvider>,
+  );
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  const originalRow = page.getByRole("option", { name: /Original model/ });
+  const secondRow = page.getByRole("option", { name: /Second model/ });
+  const originalBadge = originalRow.getByText("High", { exact: true });
+  await expect.element(originalBadge).toBeVisible();
+  await expect.element(secondRow.getByText("Medium", { exact: true })).toBeVisible();
+
+  await userEvent.hover(originalBadge);
+  await expect.element(page.getByText("High default effort")).toBeVisible();
+
+  await page.getByRole("radio", { name: "Low" }).click();
+  await expect
+    .element(page.getByRole("radio", { name: "Low" }))
+    .toHaveAttribute("aria-checked", "true");
+  const lowBadge = originalRow.getByText("Low", { exact: true });
+  await expect.element(lowBadge).toBeVisible();
+  await expect.element(secondRow.getByText("Medium", { exact: true })).toBeVisible();
+
+  await userEvent.hover(lowBadge);
+  await expect.element(page.getByText("Low selected effort")).toBeVisible();
+
+  // Reopening the picker keeps the updated effort badge on the active row.
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await expect
+    .element(page.getByRole("option", { name: /Original model/ }).getByText("Low", { exact: true }))
+    .toBeVisible();
+});
+
+it("falls back to default tooltip when a saved effort is dropped from the catalog and honors prompt Ultrathink", async () => {
+  const instanceId = ProviderInstanceId.make("claude");
+  const modelOptions: ReadonlyArray<ProviderOptionSelection> = [
+    { id: "effort", value: "removed-level" },
+  ];
+  const claudeCapabilities = createModelCapabilities({
+    optionDescriptors: [
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select",
+        role: "reasoning",
+        currentValue: "high",
+        options: [
+          { id: "medium", label: "Medium" },
+          { id: "high", label: "High", isDefault: true },
+        ],
+        promptInjectedValues: ["ultrathink"],
+      },
+    ],
+  });
+  const models: ReadonlyArray<ServerProviderModel> = [
+    {
+      slug: "claude-opus-4-7",
+      name: "Claude Opus 4.7",
+      isCustom: false,
+      capabilities: claudeCapabilities,
+    },
+  ];
+  const entries = deriveProviderInstanceEntries([
+    {
+      instanceId,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models,
+      slashCommands: [],
+      skills: [],
+    },
+  ]);
+
+  function Picker({
+    ultrathink,
+    useReportedStale = false,
+  }: {
+    readonly ultrathink: boolean;
+    readonly useReportedStale?: boolean;
+  }) {
+    return (
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="claude-opus-4-7"
+        lockedProvider={null}
+        instanceEntries={entries}
+        modelOptionsByInstance={new Map([[instanceId, models]])}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={() => {}}
+        {...(useReportedStale
+          ? {
+              reportedModelSelection: {
+                instanceId,
+                model: "claude-opus-4-7",
+                options: modelOptions,
+              },
+            }
+          : { activeModelOptions: modelOptions })}
+        activePromptUltrathink={ultrathink}
+      />
+    );
+  }
+
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <Picker ultrathink={false} />
+    </SharedTooltipProvider>,
+  );
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  const row = page.getByRole("option", { name: /Claude Opus 4\.7/ });
+  const fallbackBadge = row.getByText("High", { exact: true });
+  await expect.element(fallbackBadge).toBeVisible();
+  await userEvent.hover(fallbackBadge);
+  await expect.element(page.getByText("High default effort")).toBeVisible();
+
+  // Stale provider-reported effort also falls back cleanly to the catalog default badge.
+  await screen.rerender(
+    <SharedTooltipProvider>
+      <Picker ultrathink={false} useReportedStale />
+    </SharedTooltipProvider>,
+  );
+  await expect.element(row.getByText("High", { exact: true })).toBeVisible();
+
+  await screen.rerender(
+    <SharedTooltipProvider>
+      <Picker ultrathink />
+    </SharedTooltipProvider>,
+  );
+  const ultrathinkBadge = row.getByText("Ultrathink", { exact: true });
+  await expect.element(ultrathinkBadge).toBeVisible();
+  await userEvent.hover(ultrathinkBadge);
+  await expect.element(page.getByText("Ultrathink selected effort")).toBeVisible();
 });

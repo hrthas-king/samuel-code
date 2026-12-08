@@ -1,7 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ServerProvider } from "@samuel/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { BotIcon, MessageSquareIcon, NetworkIcon, PanelRightIcon } from "lucide-react";
+import { type RefObject, useRef, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useProjects } from "../../state/entities";
@@ -11,33 +13,79 @@ import { Button } from "../ui/button";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { BotAvatar } from "./BotAvatar";
-import { BotInspector } from "./BotInspector";
+import { BotInspector, buildBotDraftPreview, createInitialBotDraft } from "./BotInspector";
 import { providerLabel } from "./BotIdentityFields";
 import { BotWorkspace } from "./BotWorkspace";
 import { useBotWorkspace } from "./useBotWorkspace";
 
-export function BotsPage() {
+function BotsSessionContent({
+  environmentId,
+  bots,
+  selected,
+  creating,
+  search,
+  refresh,
+  providers,
+  projects,
+  canCreate,
+  activeSessionRef,
+}: {
+  readonly environmentId: ReturnType<typeof useBotWorkspace>["environmentId"];
+  readonly bots: ReturnType<typeof useBotWorkspace>["bots"];
+  readonly selected: ReturnType<typeof useBotWorkspace>["selected"];
+  readonly creating: boolean;
+  readonly search: ReturnType<typeof useBotWorkspace>["search"];
+  readonly refresh: () => void;
+  readonly providers: readonly ServerProvider[];
+  readonly projects: ReturnType<typeof useProjects>;
+  readonly canCreate: boolean;
+  readonly activeSessionRef: RefObject<symbol | null>;
+}) {
   const gt = useGT();
   const navigate = useNavigate();
-  const { environmentId, bots, selected, creating, search, refresh } = useBotWorkspace();
-  const providersMap = useEnvironmentProviders();
-  const projects = useProjects().filter((project) => project.environmentId === environmentId);
-  const canCreate = useAtomValue(botsUpsertCommand.permissionAtom(environmentId));
-  const providers = environmentId ? (providersMap.get(environmentId) ?? []) : [];
-  const binding = selected?.defaultBinding;
-  const provider = providers.find((entry) => entry.instanceId === binding?.providerInstanceId);
-  const bindingLabel = binding
-    ? [provider ? providerLabel(provider) : binding.driverKind, binding.model].join(" · ")
-    : null;
+  const [sessionToken] = useState(() => Symbol("bot-session"));
+  const [draft, setDraft] = useState(() => createInitialBotDraft(selected));
   const groupMode = search.group === true;
   const inspectorOpen = search.inspector !== false && (creating || Boolean(selected));
+  const activePreview = creating || selected ? buildBotDraftPreview(draft, providers) : null;
+  const previewProvider = providers.find(
+    (entry) => entry.instanceId === activePreview?.providerInstanceId,
+  );
+  const binding = selected?.defaultBinding;
+  const savedProvider = providers.find((entry) => entry.instanceId === binding?.providerInstanceId);
+  const bindingProviderLabel = activePreview
+    ? previewProvider
+      ? providerLabel(previewProvider)
+      : activePreview.providerInstanceId === binding?.providerInstanceId
+        ? binding?.driverKind
+        : undefined
+    : savedProvider
+      ? providerLabel(savedProvider)
+      : binding?.driverKind;
+  const bindingModel = activePreview ? activePreview.model.trim() : (binding?.model ?? "");
+  const bindingLabel =
+    bindingProviderLabel || bindingModel
+      ? [bindingProviderLabel, bindingModel].filter(Boolean).join(" · ")
+      : null;
+  const headerAvatar = activePreview?.avatar ?? selected?.avatar;
+  const headerName = activePreview?.name.trim() || selected?.name;
   const create = () => {
     if (canCreate) void navigate({ to: "/bots", search: { create: true } });
   };
 
   return (
     <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
-      <div className="flex min-h-0 flex-1">
+      <div
+        ref={() => {
+          activeSessionRef.current = sessionToken;
+          return () => {
+            if (activeSessionRef.current === sessionToken) {
+              activeSessionRef.current = null;
+            }
+          };
+        }}
+        className="flex min-h-0 flex-1"
+      >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <WorkspacePageHeader
             electron={isElectron}
@@ -45,10 +93,25 @@ export function BotsPage() {
           >
             <div className="flex min-w-0 items-center gap-2">
               {selected && !groupMode ? (
-                <div className="flex min-w-0 items-center gap-2 rounded-2xl border border-border bg-card px-2 py-1">
-                  <BotAvatar avatar={selected.avatar} className="size-7" />
+                <div className="group flex min-w-0 items-center gap-2.5 rounded-2xl border border-border/80 bg-card px-2.5 py-1 shadow-xs">
+                  <div className="relative shrink-0">
+                    <BotAvatar
+                      avatar={headerAvatar}
+                      interactive={selected.status !== "disabled"}
+                      mood={selected.status === "disabled" ? "disabled" : "idle"}
+                      className="size-7"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className={
+                        selected.status === "disabled"
+                          ? "absolute -end-0.5 -bottom-0.5 size-2 rounded-full bg-muted-foreground/50 ring-2 ring-card"
+                          : "absolute -end-0.5 -bottom-0.5 size-2 rounded-full bg-success ring-2 ring-card"
+                      }
+                    />
+                  </div>
                   <div className="min-w-0">
-                    <h1 className="truncate text-sm font-semibold">{selected.name}</h1>
+                    <h1 className="truncate text-sm font-semibold">{headerName}</h1>
                     <div className="truncate text-2xs text-muted-foreground">{bindingLabel}</div>
                   </div>
                 </div>
@@ -112,12 +175,13 @@ export function BotsPage() {
           </WorkspacePageHeader>
           {environmentId ? (
             <BotWorkspace
-              key={selected?.botId ?? "none"}
               environmentId={environmentId}
               selected={selected}
               creating={creating}
               bots={bots}
+              providers={providers}
               projects={projects}
+              preview={activePreview}
               groupMode={groupMode}
               canCreate={canCreate}
               onCreate={create}
@@ -130,8 +194,9 @@ export function BotsPage() {
         </div>
         {environmentId && (selected || creating) ? (
           <BotInspector
-            key={selected?.botId ?? "new"}
             bot={selected}
+            draft={draft}
+            onDraftChange={setDraft}
             open={inspectorOpen}
             environmentId={environmentId}
             providers={providers}
@@ -142,17 +207,46 @@ export function BotsPage() {
             onClose={() =>
               void navigate({ to: "/bots", search: { ...search, inspector: false }, replace: true })
             }
+            onStatusChanged={refresh}
             onSaved={(bot) => {
               refresh();
-              void navigate({
-                to: "/bots",
-                search: { bot: bot.botId, ...(search.group ? { group: true } : {}) },
-                replace: creating,
-              });
+              if (creating && activeSessionRef.current === sessionToken) {
+                void navigate({
+                  to: "/bots",
+                  search: { bot: bot.botId, ...(search.group ? { group: true } : {}) },
+                  replace: true,
+                });
+              }
             }}
           />
         ) : null}
       </div>
     </SidebarInset>
+  );
+}
+
+export function BotsPage() {
+  const { environmentId, bots, selected, creating, search, refresh } = useBotWorkspace();
+  const providersMap = useEnvironmentProviders();
+  const projects = useProjects().filter((project) => project.environmentId === environmentId);
+  const canCreate = useAtomValue(botsUpsertCommand.permissionAtom(environmentId));
+  const providers = environmentId ? (providersMap.get(environmentId) ?? []) : [];
+  const activeSessionRef = useRef<symbol | null>(null);
+  const sessionKey = `${environmentId ?? "none"}:${creating ? "new" : (selected?.botId ?? "none")}`;
+
+  return (
+    <BotsSessionContent
+      key={sessionKey}
+      environmentId={environmentId}
+      bots={bots}
+      selected={selected}
+      creating={creating}
+      search={search}
+      refresh={refresh}
+      providers={providers}
+      projects={projects}
+      canCreate={canCreate}
+      activeSessionRef={activeSessionRef}
+    />
   );
 }

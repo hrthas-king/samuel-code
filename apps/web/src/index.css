@@ -2589,6 +2589,121 @@ code {
   }
 }
 
+/* Finite, interaction- and state-triggered Bot mascot motion (transform/opacity only). */
+@keyframes bot-avatar-blink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  45% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes bot-avatar-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  22% {
+    transform: translateY(1.5px) scale(1.08, 0.92);
+  }
+  54% {
+    transform: translateY(-5px) scale(0.96, 1.06) rotate(-3deg);
+  }
+  78% {
+    transform: translateY(0.5px) scale(1.03, 0.97) rotate(1.5deg);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+  }
+}
+
+@keyframes bot-avatar-pop {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.84) rotate(-4deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.07) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes bot-avatar-nod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-2px) rotate(3deg);
+  }
+}
+
+.bot-avatar {
+  transform-origin: center;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bot-avatar-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.bot-avatar-face {
+  transform: translate(var(--bot-gaze-x, 0px), var(--bot-gaze-y, 0px));
+  transition: transform 140ms ease-out;
+}
+
+.bot-avatar[data-bot-interactive="true"]:hover,
+.group:hover .bot-avatar[data-bot-interactive="true"] {
+  transform: translateY(-1.5px) scale(1.06) rotate(-3deg);
+}
+
+.bot-avatar[data-bot-interactive="true"]:hover .bot-avatar-eyes,
+.group:hover .bot-avatar[data-bot-interactive="true"] .bot-avatar-eyes {
+  animation: bot-avatar-blink 260ms ease-in-out 1;
+}
+
+.bot-avatar[data-bot-motion="hop"] {
+  animation: bot-avatar-hop 460ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-motion="pop"] {
+  animation: bot-avatar-pop 300ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.bot-avatar[data-bot-mood="thinking"] {
+  animation: bot-avatar-nod 520ms ease-in-out 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-avatar,
+  .bot-avatar-face {
+    transition: none;
+  }
+
+  .bot-avatar-face {
+    transform: none;
+  }
+
+  .bot-avatar[data-bot-interactive="true"]:hover,
+  .group:hover .bot-avatar[data-bot-interactive="true"] {
+    transform: none;
+  }
+
+  .bot-avatar[data-bot-interactive="true"]:hover .bot-avatar-eyes,
+  .group:hover .bot-avatar[data-bot-interactive="true"] .bot-avatar-eyes,
+  .bot-avatar[data-bot-motion="hop"],
+  .bot-avatar[data-bot-motion="pop"],
+  .bot-avatar[data-bot-mood="thinking"] {
+    animation: none;
+  }
+}
+
 /* Rich text composer (Tiptap). The stored prompt stays markdown; only the
    surface renders styled text. Markers (** * ` ~~) appear as non-editable
    widgets while the caret is on styled text. */

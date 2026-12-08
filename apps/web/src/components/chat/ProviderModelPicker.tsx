@@ -1,6 +1,8 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type ModelSelection,
   type ProviderInstanceId,
+  type ProviderOptionSelection,
   type EnvironmentId,
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
@@ -93,6 +95,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
   model: string;
+  /** The active model's explicit option picks, so its row shows the chosen effort. */
+  activeModelOptions?: ReadonlyArray<ProviderOptionSelection>;
+  /** True when the draft prompt injects Ultrathink for Claude models. */
+  activePromptUltrathink?: boolean;
+  /** What the server reports for the active selection when no pick overrides it. */
+  reportedModelSelection?: ModelSelection | null;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
   lockedProvider: ProviderDriverKind | null;
@@ -307,6 +315,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       workspaceCwd={props.workspaceCwd ?? null}
       activeInstanceId={activeInstanceId}
       model={props.model}
+      {...(props.activeModelOptions ? { activeModelOptions: props.activeModelOptions } : {})}
+      {...(props.activePromptUltrathink ? { activePromptUltrathink: true } : {})}
+      reportedModelSelection={props.reportedModelSelection ?? null}
       {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
       {...(props.onToggleModel
         ? {

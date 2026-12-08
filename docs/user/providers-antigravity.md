@@ -52,6 +52,6 @@ Add a separate Antigravity instance in **Settings → Providers** for each Googl
 
 ## Usage and troubleshooting
 
-- Samuel does not read your Google account's Antigravity allowances; **Usage** shows tokens and cost from Antigravity's local history.
+- When a single browser-authenticated Antigravity instance is enabled, **Usage → Limits** reads live subscription quota from the local standalone `agy` CLI login (`agy usage`); multiple browser-authenticated instances or API-key setups fall back to local history only so quotas are never attributed to the wrong account. **Usage → Overview** shows tokens and cost from Antigravity's local history.
 - Use **Refresh provider status** (web/desktop) or **Refresh models** (mobile) to reload models and access.
 - For `SUBSCRIPTION_REQUIRED` or account restriction errors, see [Google's account plans](https://antigravity.google/docs/plans).

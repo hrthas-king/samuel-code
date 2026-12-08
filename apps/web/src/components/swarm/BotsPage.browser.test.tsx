@@ -179,3 +179,72 @@ it("switches grouped Bots and opens identity and context from the add button", a
       .toBeInTheDocument();
   }
 });
+
+it("syncs draft avatar, identity, and interactive expressions live to the Bot setup stage", async () => {
+  await page.viewport(1440, 950);
+  const root = createRootRoute();
+  const shell = createRoute({
+    getParentRoute: () => root,
+    id: "_chat",
+    component: () => (
+      <SidebarProvider>
+        <div className="w-64 shrink-0">
+          <BotRosterSidebar isElectron={false} />
+        </div>
+        <Outlet />
+      </SidebarProvider>
+    ),
+  });
+  const botsRoute = createRoute({
+    getParentRoute: () => shell,
+    path: "bots",
+    validateSearch: Route.options.validateSearch!,
+    component: BotsPage,
+  });
+  const router = createRouter({
+    routeTree: root.addChildren([shell.addChildren([botsRoute])]),
+    history: createMemoryHistory({ initialEntries: ["/bots?create=true"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+
+  const inspector = screen.getByRole("complementary", { name: "Bot inspector" });
+  const main = screen.getByRole("main");
+  await expect.element(main.getByRole("heading", { name: "Set up your Bot" })).toBeVisible();
+
+  await inspector.getByRole("textbox", { name: "Name", exact: true }).fill("Neon Helper");
+  await vi.waitFor(() => {
+    expect(screen.container.querySelector("[data-bot-stage] h2")?.textContent).toBe("Neon Helper");
+  });
+
+  await inspector.getByRole("button", { name: "Change Bot avatar" }).click();
+  await page.getByRole("button", { name: "Teal" }).click();
+  await page.getByRole("button", { name: "Capsule" }).click();
+  const heroAvatar = () => screen.container.querySelector("[data-bot-stage] [data-bot-avatar]");
+  await vi.waitFor(() => {
+    expect(heroAvatar()).toHaveAttribute("data-bot-color", "teal");
+    expect(heroAvatar()).toHaveAttribute("data-bot-shape", "capsule");
+  });
+
+  await main.getByRole("button", { name: "Thinking" }).click();
+  await vi.waitFor(() => {
+    expect(heroAvatar()).toHaveAttribute("data-bot-mood", "thinking");
+  });
+
+  await main.getByRole("button", { name: "Interact with Bot avatar" }).click();
+  await vi.waitFor(() => {
+    expect(heroAvatar()).toHaveAttribute("data-bot-mood", "happy");
+  });
+
+  // Leaving create mode and switching to an existing Bot shows live draft bindings and resets cleanly on switch.
+  await screen.getByRole("button", { name: /Planner/ }).click();
+  await expect.element(screen.getByRole("heading", { name: "Planner", level: 1 })).toBeVisible();
+  await inspector.getByRole("combobox", { name: "Harness", exact: true }).click();
+  await page.getByRole("option", { name: /Second Harness/ }).click();
+  await expect.element(main.getByText(/Second Harness · Second model/).first()).toBeVisible();
+
+  // Switching from Planner to Writer and back to Planner resets unsaved edits cleanly.
+  await screen.getByRole("button", { name: /Writer/ }).click();
+  await screen.getByRole("button", { name: /Planner/ }).click();
+  await expect.element(main.getByText(/First Harness · First model/).first()).toBeVisible();
+});

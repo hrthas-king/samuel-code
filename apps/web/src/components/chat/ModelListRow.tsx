@@ -31,6 +31,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   showInstanceBadge: boolean;
   showNewBadge?: boolean;
   effortLabel?: string | undefined;
+  /** The badge shows the chosen effort rather than the catalog default. */
+  effortSelected?: boolean | undefined;
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
@@ -109,7 +111,11 @@ export const ModelListRow = memo(function ModelListRow(props: {
             <Badge variant="outline" size="sm" className="max-w-full">
               <SharedTooltipTrigger
                 render={<span className="truncate tabular-nums" />}
-                label={gt`${{ effort: props.effortLabel }} default effort`}
+                label={
+                  props.effortSelected
+                    ? gt`${{ effort: props.effortLabel }} selected effort`
+                    : gt`${{ effort: props.effortLabel }} default effort`
+                }
               >
                 {props.effortLabel}
               </SharedTooltipTrigger>

@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -189,6 +190,7 @@ function isMissingInstallation(
 interface AntigravityProviderState {
   readonly draft: ServerProviderDraft;
   readonly authRevision: number;
+  readonly clearedRevision: number;
 }
 
 export class AntigravityProbeIncompatibility extends Schema.TaggedError<AntigravityProbeIncompatibility>()(
@@ -213,6 +215,7 @@ interface AntigravityProviderOptions {
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
   /** Last saved values, because the health check does not run a PATH agy and observes neither. */
   readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands">;
+  readonly checkUsageLimits?: Effect.Effect<ServerProvider["usageLimits"]>;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
@@ -274,7 +277,24 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const metadata = yield* SubscriptionRef.make<AntigravityProviderState>({
     draft: initialDraft,
     authRevision: 0,
+    clearedRevision: 0,
   });
+  const usageRevisionRef = yield* Ref.make<number | null>(null);
+  let readManagedUsageLimits: Effect.Effect<ServerProvider["usageLimits"]> = Effect.undefined;
+  const attachUsageLimits = (
+    state: AntigravityProviderState,
+    stamped: ServerProvider,
+    usageLimits: ServerProvider["usageLimits"],
+    usageRevision: number | null,
+  ): ServerProvider =>
+    stamped.enabled &&
+    stamped.installed &&
+    stamped.auth.status !== "unauthenticated" &&
+    usageLimits !== undefined &&
+    usageRevision !== null &&
+    usageRevision >= state.clearedRevision
+      ? { ...stamped, usageLimits }
+      : stamped;
   // Skills from the registry's last scan of each folder. A folder without them stays pending so it is scanned.
   const discoveredSkills = new Map<string, ServerProvider["skills"]>();
   // Commands of folders whose draft entry a skill scan dropped, so later scans still report them.
@@ -388,8 +408,39 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const stored = deferFailure && state.draft.status === "ready" ? state : checked;
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
-    return yield* options.stampIdentity(next.draft);
+    const [stamped, managedUsage, usageRevision] = yield* Effect.all([
+      options.stampIdentity(next.draft),
+      readManagedUsageLimits,
+      Ref.get(usageRevisionRef),
+    ]);
+    return attachUsageLimits(next, stamped, managedUsage, usageRevision);
   });
+
+  const wrappedCheckUsageLimits =
+    options.checkUsageLimits !== undefined
+      ? Effect.gen(function* () {
+          const before = yield* SubscriptionRef.get(metadata);
+          if (
+            !before.draft.enabled ||
+            !before.draft.installed ||
+            before.draft.auth.status === "unauthenticated"
+          ) {
+            return undefined;
+          }
+          const probed = yield* options.checkUsageLimits!;
+          const after = yield* SubscriptionRef.get(metadata);
+          if (
+            after.draft.auth.status === "unauthenticated" ||
+            after.clearedRevision > before.authRevision
+          ) {
+            return undefined;
+          }
+          if (probed !== undefined) {
+            yield* Ref.set(usageRevisionRef, after.authRevision);
+          }
+          return probed;
+        })
+      : undefined;
 
   const resolveMaintenance =
     options.resolveMaintenance ??
@@ -406,6 +457,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     haveSettingsChanged: () => false,
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
+    ...(wrappedCheckUsageLimits !== undefined
+      ? { checkUsageLimits: wrappedCheckUsageLimits, recoverUsageOnInterval: true }
+      : {}),
     enrichSnapshot: ({ publishSnapshot }) =>
       Stream.merge(
         SubscriptionRef.changes(metadata),
@@ -417,6 +471,16 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           options.stampIdentity(state.draft).pipe(Effect.flatMap(publishSnapshot)),
         ),
       ),
+  });
+  readManagedUsageLimits = managed.getSnapshot.pipe(Effect.map((s) => s.usageLimits));
+  const getPublishedSnapshot = Effect.gen(function* () {
+    const [state, managedSnapshot, usageRevision] = yield* Effect.all([
+      SubscriptionRef.get(metadata),
+      managed.getSnapshot,
+      Ref.get(usageRevisionRef),
+    ]);
+    const stamped = yield* options.stampIdentity(state.draft);
+    return attachUsageLimits(state, stamped, managedSnapshot.usageLimits, usageRevision);
   });
 
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
@@ -448,6 +512,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const skills = cwd ? discoveredSkills.get(cwd) : undefined;
       const next = {
         authRevision: state.authRevision + 1,
+        clearedRevision: state.clearedRevision,
         draft: {
           ...draft,
           installed: true,
@@ -550,6 +615,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       state.draft.supportedRuntimeModes,
       {
         authRevision: state.authRevision + 1,
+        clearedRevision: state.authRevision + 1,
         draft: {
           ...state.draft,
           auth: {
@@ -579,7 +645,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     cwd: string,
     skills?: ServerProvider["skills"],
   ) {
-    const snapshot = yield* getSnapshot;
+    const snapshot = yield* getPublishedSnapshot;
     const workspace = snapshot.workspaceSnapshots?.find((entry) => entry.cwd === cwd);
     if (skills) {
       discoveredSkills.set(cwd, skills);
@@ -607,7 +673,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   });
 
   return {
-    snapshot: { ...managed, getSnapshot },
+    snapshot: { ...managed, getSnapshot: getPublishedSnapshot },
     onSessionStarted,
     onConfigOptionsUpdated,
     onAvailableCommands,

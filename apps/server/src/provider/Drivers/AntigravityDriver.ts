@@ -14,6 +14,7 @@ import {
   type ProviderMaintenanceCapabilities,
 } from "@samuel/provider-core/server/maintenanceResolver";
 import type { ProviderMaintenanceManagedAction } from "@samuel/provider-core/server/maintenance";
+import { makeUnavailableUsageLimits } from "@samuel/provider-core/server/usageLimits";
 import { writeFileStringAtomically } from "@samuel/shared/atomicWrite";
 import * as HostProcess from "@samuel/shared/HostProcess";
 import { resolveSelfInvocation } from "@samuel/shared/nodeRuntime";
@@ -21,8 +22,10 @@ import {
   NodeRuntimeUnavailableError,
   nodeRuntimeUnavailableMessage,
 } from "@samuel/shared/nodeRuntime";
+import { resolveCommandPath } from "@samuel/shared/shell";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -47,6 +50,10 @@ import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
+import {
+  canProbeLocalAntigravityCliUsage,
+  probeAntigravityCliUsageLimits,
+} from "../antigravityUsageLimits.ts";
 import {
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
@@ -745,10 +752,57 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
+    const hostPlatform = yield* HostProcess.Platform;
+    const hostEnvironment = yield* HostProcess.Environment;
+    const checkUsageEligibility = host.settings.get.pipe(
+      Effect.map((current) =>
+        canProbeLocalAntigravityCliUsage(current, instanceId, auth.authMethod),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+    const withdrawnUsageLimits = DateTime.now.pipe(
+      Effect.map((now) =>
+        makeUnavailableUsageLimits({ checkedAt: DateTime.formatIso(now), reason: "unsupported" }),
+      ),
+    );
+    const resolveUsageExecutable = Effect.fn("AntigravityDriver.resolveUsageExecutable")(
+      function* () {
+        const standalonePath = yield* resolveCommandPath("agy", { env: hostEnvironment }).pipe(
+          Effect.map((resolved) => (resolved === null ? null : path.resolve(resolved))),
+          Effect.provideService(HostProcess.Platform, hostPlatform),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.orElseSucceed(() => null),
+        );
+        if (standalonePath !== null) return standalonePath;
+        const resolved = yield* installation
+          .resolve(undefined, hostEnvironment)
+          .pipe(Effect.orElseSucceed(() => undefined));
+        return resolved?.executablePath ?? null;
+      },
+    );
+    const checkUsageLimits = Effect.fn("AntigravityDriver.checkUsageLimits")(function* () {
+      if (!(yield* checkUsageEligibility)) {
+        return yield* withdrawnUsageLimits;
+      }
+      const executablePath = yield* resolveUsageExecutable();
+      if (executablePath === null) return yield* withdrawnUsageLimits;
+      const probed = yield* probeAntigravityCliUsageLimits({
+        executablePath,
+        environment: hostEnvironment,
+        platform: hostPlatform,
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      if (!(yield* checkUsageEligibility)) {
+        return yield* withdrawnUsageLimits;
+      }
+      return probed;
+    });
+
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
       resolveMaintenance,
+      checkUsageLimits: checkUsageLimits(),
       snapshotInputChanges: Stream.merge(
         installation.changes.pipe(
           Stream.changesWith(
@@ -802,6 +856,18 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
+    if (settings.enabled && provider.snapshot.refreshUsage) {
+      const refreshUsage = provider.snapshot.refreshUsage;
+      yield* host.settings.changes.pipe(
+        Stream.map((current) =>
+          canProbeLocalAntigravityCliUsage(current, instanceId, auth.authMethod),
+        ),
+        Stream.changes,
+        Stream.filter((eligible) => !eligible),
+        Stream.runForEach(() => refreshUsage.pipe(Effect.ignoreCause({ log: true }))),
+        Effect.forkIn(driverScope),
+      );
+    }
     const defaultModel = currentCatalog.pipe(Effect.map((catalog) => catalog?.defaultChatModel));
     const orchestrationAdapter = yield* makeAntigravityAdapterV2({
       instanceId,

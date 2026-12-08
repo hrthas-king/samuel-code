@@ -1,16 +1,27 @@
 import { useAtomValue } from "@effect/atom-react";
 import type {
+  BotAvatarStyle,
   BotDefinition,
   BotGroupMessage,
   BotGroupRoomId,
   EnvironmentId,
   ProjectId,
+  ServerProvider,
   SwarmRunId,
 } from "@samuel/contracts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
-import { ArrowUpIcon, FileTextIcon, FolderIcon, NetworkIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import {
+  ArrowUpIcon,
+  CheckCircle2Icon,
+  CircleDashedIcon,
+  FileTextIcon,
+  FolderIcon,
+  NetworkIcon,
+  PlusIcon,
+  MousePointerClickIcon,
+} from "lucide-react";
+import { useState, type PointerEvent } from "react";
 
 import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
@@ -23,12 +34,250 @@ import {
   swarmGetRunQuery,
 } from "../../state/swarm";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { BotAvatar } from "./BotAvatar";
+import { BotAvatar, botAvatarGlowColor, DEFAULT_BOT_AVATAR, type BotAvatarMood } from "./BotAvatar";
 import type { BotWorkspaceProject } from "./BotContextPanel";
+import { BOT_ROLES, defaultBotModel, providerLabel } from "./BotIdentityFields";
+import type { BotDraftPreview } from "./BotInspector";
+
+const STAGE_MOODS = [
+  { id: "idle", label: msg("Calm") },
+  { id: "happy", label: msg("Playful") },
+  { id: "thinking", label: msg("Thinking") },
+] as const satisfies ReadonlyArray<{ readonly id: BotAvatarMood; readonly label: unknown }>;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function pointerGaze(event: PointerEvent<HTMLElement>): { readonly x: number; readonly y: number } {
+  if (prefersReducedMotion()) return { x: 0, y: 0 };
+  const rect = event.currentTarget.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
+  const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  const y = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+  return { x, y };
+}
+
+function BotMascotButton({
+  avatar,
+  mood,
+  hopCount,
+  gaze,
+  sizeClass,
+  onPoke,
+}: {
+  readonly avatar: BotAvatarStyle;
+  readonly mood: BotAvatarMood;
+  readonly hopCount: number;
+  readonly gaze: { readonly x: number; readonly y: number };
+  readonly sizeClass: string;
+  readonly onPoke: () => void;
+}) {
+  const gt = useGT();
+  const shapeKey = `${avatar.color}-${avatar.shape}`;
+  return (
+    <button
+      type="button"
+      aria-label={gt`Interact with Bot avatar`}
+      onClick={onPoke}
+      className="group relative mx-auto flex size-24 cursor-pointer items-center justify-center rounded-3xl outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      style={{
+        background: `radial-gradient(circle at 50% 45%, ${botAvatarGlowColor(avatar.color)}, transparent 72%)`,
+      }}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-2 rounded-2xl border border-border/50 bg-background/50 shadow-xs motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:scale-105"
+      />
+      <BotAvatar
+        key={`${shapeKey}-${hopCount}`}
+        avatar={avatar}
+        mood={mood}
+        interactive
+        motion={hopCount > 0 ? "hop" : "pop"}
+        gaze={gaze}
+        className={cn("relative z-10", sizeClass)}
+      />
+    </button>
+  );
+}
+
+function BotSetupStage({
+  creating,
+  canCreate,
+  providers,
+  preview,
+  onCreate,
+}: {
+  readonly creating: boolean;
+  readonly canCreate: boolean;
+  readonly providers: readonly ServerProvider[];
+  readonly preview: BotDraftPreview | null;
+  readonly onCreate: () => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const [gaze, setGaze] = useState<{ readonly x: number; readonly y: number }>({ x: 0, y: 0 });
+  const [mood, setMood] = useState<BotAvatarMood>("idle");
+  const [hopCount, setHopCount] = useState(0);
+
+  const fallbackProvider = providers.find((entry) => entry.enabled && entry.installed);
+  const avatar = preview?.avatar ?? DEFAULT_BOT_AVATAR;
+  const activeProvider =
+    providers.find((entry) => entry.instanceId === preview?.providerInstanceId) ?? fallbackProvider;
+  const activeModel = (preview?.model ?? defaultBotModel(activeProvider)).trim();
+  const botName = preview?.name.trim() ?? "";
+  const botRole = preview?.role ?? "worker";
+  const botGroup = preview?.groupName.trim() ?? "";
+  const botDescription = preview?.description.trim() ?? "";
+  const hasIdentity = botName.length > 0;
+  const hasBinding = Boolean(activeProvider && activeModel);
+  const hasContext = preview?.hasMemoryOrSkills ?? true;
+
+  const poke = () => {
+    setHopCount((count) => count + 1);
+    setMood((current) => (current === "happy" ? "idle" : "happy"));
+  };
+
+  return (
+    <div
+      data-bot-stage=""
+      onPointerMove={(event) => {
+        if (!prefersReducedMotion()) setGaze(pointerGaze(event));
+      }}
+      onPointerLeave={() => setGaze({ x: 0, y: 0 })}
+      className="scrollbar-gutter-both relative flex min-h-0 flex-1 items-center justify-center overflow-y-auto p-6 sm:p-10"
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-45"
+        style={{
+          backgroundImage:
+            "radial-gradient(color-mix(in srgb, var(--border) 85%, transparent) 1px, transparent 1px)",
+          backgroundSize: "20px 20px",
+        }}
+      />
+      <div className="relative w-full max-w-md rounded-3xl border border-border/80 bg-card/95 p-7 text-center shadow-sm backdrop-blur-xs">
+        <BotMascotButton
+          avatar={avatar}
+          mood={mood}
+          hopCount={hopCount}
+          gaze={gaze}
+          sizeClass="size-16"
+          onPoke={poke}
+        />
+
+        <div className="mt-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {creating ? (
+              <Badge variant="secondary" size="sm">
+                {m(BOT_ROLES[botRole])}
+              </Badge>
+            ) : null}
+            {creating && botGroup ? (
+              <Badge variant="outline" size="sm">
+                {botGroup}
+              </Badge>
+            ) : null}
+          </div>
+          <h2 className="truncate text-lg font-semibold tracking-tight">
+            {creating ? botName || gt`Set up your Bot` : gt`Create a Bot`}
+          </h2>
+          <p className="mx-auto max-w-sm text-sm leading-relaxed text-muted-foreground">
+            {creating && botDescription ? (
+              botDescription
+            ) : (
+              <T>Choose a Harness and model, then set the memory and skills this Bot should use.</T>
+            )}
+          </p>
+        </div>
+
+        {creating && activeProvider ? (
+          <div className="mt-4 inline-flex max-w-full items-center gap-2 rounded-full border border-border/80 bg-background/80 px-3 py-1.5 text-xs text-muted-foreground">
+            <ProviderInstanceIcon
+              driverKind={activeProvider.driver}
+              displayName={providerLabel(activeProvider)}
+              className="size-4 shrink-0"
+            />
+            <span className="truncate font-medium text-foreground">
+              {providerLabel(activeProvider)}
+            </span>
+            {activeModel ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate font-mono text-2xs">{activeModel}</span>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {creating ? (
+          <>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-1">
+              {STAGE_MOODS.map((entry) => (
+                <Button
+                  key={entry.id}
+                  size="xs"
+                  variant={mood === entry.id ? "secondary" : "ghost"}
+                  aria-pressed={mood === entry.id}
+                  onClick={() => {
+                    setMood(entry.id);
+                    if (entry.id === "happy") setHopCount((count) => count + 1);
+                  }}
+                >
+                  {m(entry.label)}
+                </Button>
+              ))}
+            </div>
+
+            <div className="mt-5 grid grid-cols-3 gap-2 border-t border-border/70 pt-4 text-start">
+              {[
+                { label: gt`Identity`, done: hasIdentity },
+                { label: gt`Model`, done: hasBinding },
+                { label: gt`Context`, done: hasContext },
+              ].map((step) => (
+                <div
+                  key={step.label}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-muted/40 px-2 py-1.5 text-xs text-muted-foreground"
+                >
+                  {step.done ? (
+                    <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
+                  ) : (
+                    <CircleDashedIcon className="size-3.5 shrink-0 text-muted-foreground/60" />
+                  )}
+                  <span className={cn("truncate", step.done && "text-foreground")}>
+                    {step.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="mt-5 flex flex-col items-center gap-3">
+            <Button disabled={!canCreate} onClick={onCreate}>
+              <PlusIcon />
+              <T>Add Bot</T>
+            </Button>
+            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <MousePointerClickIcon className="size-3.5" />
+              <T>Click the avatar to preview its reaction</T>
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function GroupEvidence({
   runId,
@@ -68,7 +317,9 @@ export function BotWorkspace({
   environmentId,
   selected,
   bots,
+  providers,
   projects,
+  preview,
   groupMode,
   creating,
   canCreate,
@@ -77,13 +328,16 @@ export function BotWorkspace({
   readonly environmentId: EnvironmentId;
   readonly selected: BotDefinition | undefined;
   readonly bots: readonly BotDefinition[];
+  readonly providers: readonly ServerProvider[];
   readonly projects: readonly BotWorkspaceProject[];
+  readonly preview: BotDraftPreview | null;
   readonly groupMode: boolean;
   readonly creating: boolean;
   readonly canCreate: boolean;
   readonly onCreate: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const [roomId, setRoomId] = useState<BotGroupRoomId | null>(null);
   const [creatingRoom, setCreatingRoom] = useState(false);
@@ -92,6 +346,12 @@ export function BotWorkspace({
   const [maxWakes, setMaxWakes] = useState("3");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [chatGaze, setChatGaze] = useState<{ readonly x: number; readonly y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [chatHopCount, setChatHopCount] = useState(0);
+  const [chatHappy, setChatHappy] = useState(false);
   const canPost = useAtomValue(botGroupPostMessageCommand.permissionAtom(environmentId));
   const canCreateRoom = useAtomValue(botGroupCreateRoomCommand.permissionAtom(environmentId));
   const canEscalate = useAtomValue(botGroupEscalateCommand.permissionAtom(environmentId));
@@ -227,23 +487,13 @@ export function BotWorkspace({
 
   if (!groupMode && (!selected || creating)) {
     return (
-      <div className="grid min-h-0 flex-1 place-items-center p-6">
-        <div className="max-w-sm space-y-3 rounded-2xl border border-border bg-card p-6 text-center">
-          <BotAvatar className="mx-auto size-12" />
-          <h2 className="text-lg font-semibold">
-            {creating ? gt`Set up your Bot` : gt`Create a Bot`}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            <T>Choose a Harness and model, then set the memory and skills this Bot should use.</T>
-          </p>
-          {!creating ? (
-            <Button disabled={!canCreate} onClick={onCreate}>
-              <PlusIcon />
-              <T>Add Bot</T>
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <BotSetupStage
+        creating={creating}
+        canCreate={canCreate}
+        providers={providers}
+        preview={preview}
+        onCreate={onCreate}
+      />
     );
   }
 
@@ -330,11 +580,91 @@ export function BotWorkspace({
             </p>
           ) : null}
           {!messages.data?.messages.length ? (
-            <p className="self-center pt-4 text-sm text-muted-foreground">
-              {groupMode
-                ? gt`Post a message mentioning @BotName to coordinate.`
-                : gt`Send a message to start this Bot's activity.`}
-            </p>
+            groupMode || !selected ? (
+              <p className="self-center pt-4 text-sm text-muted-foreground">
+                {groupMode
+                  ? gt`Post a message mentioning @BotName to coordinate.`
+                  : gt`Send a message to start this Bot's activity.`}
+              </p>
+            ) : (
+              <div
+                onPointerMove={(event) => {
+                  if (!prefersReducedMotion()) setChatGaze(pointerGaze(event));
+                }}
+                onPointerLeave={() => setChatGaze({ x: 0, y: 0 })}
+                className="mx-auto mt-10 flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl border border-border/70 bg-card/80 p-6 text-center shadow-xs"
+              >
+                <BotMascotButton
+                  avatar={preview?.avatar ?? selected.avatar ?? DEFAULT_BOT_AVATAR}
+                  mood={
+                    selected.status === "disabled"
+                      ? "disabled"
+                      : sending
+                        ? "thinking"
+                        : chatHappy
+                          ? "happy"
+                          : "idle"
+                  }
+                  hopCount={chatHopCount}
+                  gaze={chatGaze}
+                  sizeClass="size-14"
+                  onPoke={() => {
+                    setChatHopCount((count) => count + 1);
+                    setChatHappy((value) => !value);
+                  }}
+                />
+                <div className="space-y-1">
+                  <div className="flex items-center justify-center gap-1.5">
+                    <h2 className="text-base font-semibold">
+                      {preview?.name.trim() || selected.name}
+                    </h2>
+                    <Badge variant="secondary" size="sm">
+                      {m(BOT_ROLES[preview?.role ?? selected.role])}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    {preview?.description.trim() ||
+                      selected.description ||
+                      gt`Send a message to start this Bot's activity.`}
+                  </p>
+                </div>
+                {(() => {
+                  const chatInstanceId = preview
+                    ? preview.providerInstanceId
+                    : selected.defaultBinding.providerInstanceId;
+                  const chatProvider = providers.find(
+                    (entry) => entry.instanceId === chatInstanceId,
+                  );
+                  const chatModel = preview ? preview.model.trim() : selected.defaultBinding.model;
+                  const chatDriverLabel = chatProvider
+                    ? providerLabel(chatProvider)
+                    : chatInstanceId === selected.defaultBinding.providerInstanceId
+                      ? selected.defaultBinding.driverKind
+                      : null;
+                  if (!chatDriverLabel && !chatModel) return null;
+                  return (
+                    <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/80 bg-background/80 px-3 py-1 text-xs text-muted-foreground">
+                      {chatProvider ? (
+                        <ProviderInstanceIcon
+                          driverKind={chatProvider.driver}
+                          displayName={providerLabel(chatProvider)}
+                          className="size-3.5 shrink-0"
+                        />
+                      ) : null}
+                      {chatDriverLabel ? (
+                        <span className="truncate font-medium text-foreground">
+                          {chatDriverLabel}
+                        </span>
+                      ) : null}
+                      {chatDriverLabel && chatModel ? <span aria-hidden="true">·</span> : null}
+                      {chatModel ? (
+                        <span className="truncate font-mono text-2xs">{chatModel}</span>
+                      ) : null}
+                    </div>
+                  );
+                })()}
+              </div>
+            )
           ) : null}
           {messages.data?.messages.map((message) => {
             const sender = bots.find((bot) => bot.botId === message.senderId);
@@ -370,8 +700,13 @@ export function BotWorkspace({
                   )}
                 >
                   {sender ? (
-                    <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
-                      <BotAvatar avatar={sender.avatar} className="size-5" />
+                    <div className="group mb-1 flex items-center gap-1.5 text-xs font-semibold">
+                      <BotAvatar
+                        avatar={sender.avatar}
+                        interactive={sender.status !== "disabled"}
+                        mood={sender.status === "disabled" ? "disabled" : "idle"}
+                        className="size-5"
+                      />
                       {sender.name}
                     </div>
                   ) : null}

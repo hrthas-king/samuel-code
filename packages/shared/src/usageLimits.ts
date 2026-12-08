@@ -221,12 +221,23 @@ interface AccountReport {
   readonly usageLimits?: ServerProviderUsageLimits | undefined;
 }
 
-const nativeReport = (provider: ServerProvider): AccountReport => ({
-  driver: provider.driver,
-  email: provider.auth.email,
-  workspaceId: provider.auth.workspaceId,
-  usageLimits: provider.usageLimits,
-});
+const isLocalAntigravityCliProvider = (provider: ServerProvider): boolean =>
+  provider.driver === "antigravity" &&
+  provider.usageLimits !== undefined &&
+  !provider.usageLimits.credentialFingerprint;
+
+const nativeReport = (provider: ServerProvider): AccountReport =>
+  isLocalAntigravityCliProvider(provider)
+    ? {
+        driver: provider.driver,
+        usageLimits: provider.usageLimits,
+      }
+    : {
+        driver: provider.driver,
+        email: provider.auth.email,
+        workspaceId: provider.auth.workspaceId,
+        usageLimits: provider.usageLimits,
+      };
 
 // Include every enabled login, even unreadable workspaces.
 function accountKeyResolver(reports: Iterable<AccountReport>) {
@@ -405,12 +416,15 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     const label = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
+      const isLocalAntigravityCli = isLocalAntigravityCliProvider(provider);
       merge(nativeRowKey(resolveKey, environmentId, provider), {
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
-        displayName: provider.displayName?.trim() || null,
-        email: provider.auth.email,
-        plan: provider.auth.label,
+        displayName: isLocalAntigravityCli
+          ? "Antigravity CLI"
+          : provider.displayName?.trim() || null,
+        email: isLocalAntigravityCli ? undefined : provider.auth.email,
+        plan: isLocalAntigravityCli ? undefined : provider.auth.label,
         accentColor: provider.accentColor,
         environments: [{ environmentId, label }],
         sourceLabel: null,
@@ -979,6 +993,7 @@ export function collectProviderUsageLimits(
   >();
   for (const provider of providersWithLimits(providers)) {
     if (!drivers.has(provider.driver) || !provider.usageLimits) continue;
+    if (isLocalAntigravityCliProvider(provider) && provider.instanceId !== instanceId) continue;
     const accountKey = resolveKey(nativeReport(provider));
     if (routedKeys && (accountKey === null || !routedKeys.has(accountKey))) continue;
     const snapshot = { provider, limits: provider.usageLimits };
@@ -1040,11 +1055,14 @@ export function collectProviderUsageLimits(
     const shownCredits = showHubCredits
       ? hubCredits.account.usageLimits.resetCredits
       : credits?.limits.resetCredits;
+    const localAntigravityCli = isLocalAntigravityCliProvider(provider);
     accounts.push({
       id: provider.instanceId,
       driver: provider.driver,
-      label: `${provider.displayName?.trim() || String(provider.driver)} [${provider.instanceId}]`,
-      ...(provider.auth.label ? { plan: provider.auth.label } : {}),
+      label: localAntigravityCli
+        ? "Antigravity CLI"
+        : `${provider.displayName?.trim() || String(provider.driver)} [${provider.instanceId}]`,
+      ...(!localAntigravityCli && provider.auth.label ? { plan: provider.auth.label } : {}),
       instanceId: provider.instanceId,
       resetCreditInput:
         hubCreditId && hubCredits
@@ -1054,9 +1072,13 @@ export function collectProviderUsageLimits(
               creditId: hubCreditId,
             }
           : { instanceId: credits?.provider.instanceId ?? provider.instanceId },
-      ...(provider.displayName ? { displayName: provider.displayName } : {}),
+      ...(localAntigravityCli
+        ? { displayName: "Antigravity CLI" }
+        : provider.displayName
+          ? { displayName: provider.displayName }
+          : {}),
       ...(provider.accentColor ? { accentColor: provider.accentColor } : {}),
-      ...(provider.auth.email ? { email: provider.auth.email } : {}),
+      ...(!localAntigravityCli && provider.auth.email ? { email: provider.auth.email } : {}),
       limits: shownCredits ? { ...limits, resetCredits: shownCredits } : limits,
     });
   }
@@ -1087,6 +1109,9 @@ export function collectProviderUsageLimits(
     if (source.error && (matching.length > 0 || source.accounts.length === 0)) {
       notices.push(`${source.label}: ${source.error}`);
     }
+  }
+  if (accounts.length === 0 && notices.length === 0 && selected.driver === "antigravity") {
+    return null;
   }
   return { createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)), accounts, notices };
 }

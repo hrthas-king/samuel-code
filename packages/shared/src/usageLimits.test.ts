@@ -439,6 +439,80 @@ describe("pools", () => {
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(30);
   });
 
+  it("attributes local Antigravity CLI quota to Antigravity CLI instead of the ACP instance display name", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const local = provider({
+      driver: antigravity,
+      instanceId: ProviderInstanceId.make("antigravity_work"),
+      displayName: "Work Antigravity",
+      auth: { status: "authenticated", email: "work@example.com", label: "Google Workspace" },
+      usageLimits: {
+        checkedAt,
+        windows: [{ ...window, id: "gemini-5h", usedPercent: 12 }],
+      },
+    });
+    const accounts = collectLimitAccounts(
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          {
+            ...laptop,
+            serverConfig: { providers: [local] },
+          },
+        ],
+      ]),
+    );
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.displayName).toBe("Antigravity CLI");
+    expect(accounts[0]?.email).toBeUndefined();
+    expect(accounts[0]?.plan).toBeUndefined();
+    expect(accounts[0]?.environments).toEqual([
+      { environmentId: EnvironmentId.make("env-a"), label: "Laptop" },
+    ]);
+
+    // Two distinct hosts with local CLI readings do not collapse even if ACP snapshots share an email.
+    const twoHosts = collectLimitAccounts(
+      new Map([
+        [EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers: [local] } }],
+        [
+          EnvironmentId.make("env-b"),
+          {
+            entry: { target: { label: "Desktop" } },
+            serverConfig: { providers: [local] },
+          },
+        ],
+      ]),
+    );
+    expect(twoHosts).toHaveLength(2);
+
+    // Thread usage reports scope local CLI quota to the eligible instance and omit ACP metadata.
+    const apiKeySibling = provider({
+      driver: antigravity,
+      instanceId: ProviderInstanceId.make("antigravity_api"),
+      displayName: "Antigravity API",
+      auth: { status: "authenticated", label: "Gemini API Key" },
+    });
+    const apiReport = collectProviderUsageLimits(
+      apiKeySibling.instanceId,
+      [local, apiKeySibling],
+      [],
+      Date.parse(checkedAt),
+    );
+    expect(apiReport).toBeNull();
+
+    const oauthReport = collectProviderUsageLimits(
+      local.instanceId,
+      [local, apiKeySibling],
+      [],
+      Date.parse(checkedAt),
+    );
+    expect(oauthReport?.accounts).toHaveLength(1);
+    expect(oauthReport?.accounts[0]?.label).toBe("Antigravity CLI");
+    expect(oauthReport?.accounts[0]?.displayName).toBe("Antigravity CLI");
+    expect(oauthReport?.accounts[0]?.plan).toBeUndefined();
+    expect(oauthReport?.accounts[0]?.email).toBeUndefined();
+  });
+
   it("takes windows from a fresher hub read but credits and redeem from the native instance", () => {
     const native = provider({
       driver: claude,

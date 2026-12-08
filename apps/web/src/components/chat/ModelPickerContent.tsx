@@ -2,13 +2,20 @@ import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type ModelSelection,
   type ProviderInstanceId,
+  type ProviderOptionSelection,
   type EnvironmentId,
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@samuel/contracts";
-import { getProviderOptionCurrentLabel, resolveSelectableModel } from "@samuel/shared/model";
+import {
+  getProviderOptionCurrentLabel,
+  getProviderOptionDescriptors,
+  getProviderOptionStatedValue,
+  resolveSelectableModel,
+} from "@samuel/shared/model";
 import { isReasoningSelect } from "@samuel/client-runtime/model-traits";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -84,6 +91,7 @@ type ModelPickerItem = {
   subProvider?: string;
   badge?: "new";
   effortLabel?: string;
+  effortSelected?: boolean;
   instanceId: ProviderInstanceId;
   driverKind: ProviderDriverKind;
   instanceDisplayName: string;
@@ -352,6 +360,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
   model: string;
+  /** The active model's explicit option picks, so its row shows the chosen effort. */
+  activeModelOptions?: ReadonlyArray<ProviderOptionSelection>;
+  /** True when the draft prompt injects Ultrathink for Claude models. */
+  activePromptUltrathink?: boolean;
+  /** What the server reports for the active selection when no pick overrides it. */
+  reportedModelSelection?: ModelSelection | null;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
   lockedProvider: ProviderDriverKind | null;
@@ -614,15 +628,55 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           continue;
         }
         seenKeys.add(key);
-        const effort = capabilityBySlug.get(model.slug)?.optionDescriptors?.find(isReasoningSelect);
-        const effortLabel = getProviderOptionCurrentLabel(effort);
+        const isActiveModel =
+          instanceId === props.activeInstanceId && model.slug === activeModelSlug;
+        const capabilities = capabilityBySlug.get(model.slug);
+        // The active row overlays the composer's picks, so its badge names the chosen effort.
+        const effortDescriptors =
+          isActiveModel && capabilities
+            ? getProviderOptionDescriptors({
+                caps: capabilities,
+                selections: props.activeModelOptions,
+              })
+            : (capabilities?.optionDescriptors ?? []);
+        const effort = effortDescriptors.find(isReasoningSelect);
+        const activeModelSelection = isActiveModel
+          ? { instanceId, model: model.slug, options: props.activeModelOptions ?? [] }
+          : null;
+        const ultrathinkOverride =
+          isActiveModel &&
+          props.activePromptUltrathink === true &&
+          effort !== undefined &&
+          (effort.promptInjectedValues?.length ?? 0) > 0;
+        const statedEffort =
+          isActiveModel && effort !== undefined
+            ? getProviderOptionStatedValue(
+                effort.id,
+                activeModelSelection,
+                props.reportedModelSelection,
+              )
+            : undefined;
+        const hasValidStatedEffort =
+          typeof statedEffort === "string" &&
+          effort !== undefined &&
+          effort.options.some((option) => option.id === statedEffort);
+        const effortLabel = ultrathinkOverride
+          ? "Ultrathink"
+          : getProviderOptionCurrentLabel(
+              effort,
+              hasValidStatedEffort ? activeModelSelection : null,
+              hasValidStatedEffort && isActiveModel ? props.reportedModelSelection : undefined,
+            );
+        const effortSelected = ultrathinkOverride || hasValidStatedEffort;
         out.push({
           slug: model.slug,
           name: model.name,
           ...(model.shortName ? { shortName: model.shortName } : {}),
           ...(model.subProvider ? { subProvider: model.subProvider } : {}),
           ...(model.badge ? { badge: model.badge } : {}),
-          ...(effortLabel ? { effortLabel } : {}),
+          ...(effortLabel
+            ? { effortLabel, ...(effortSelected ? { effortSelected: true } : {}) }
+            : {}),
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
           instanceId,
@@ -905,6 +959,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    activeModelOptions: props.activeModelOptions,
+    activePromptUltrathink: props.activePromptUltrathink,
+    reportedModelSelection: props.reportedModelSelection,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -1243,6 +1300,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
                     showNewBadge={model.badge === "new"}
                     effortLabel={model.effortLabel}
+                    effortSelected={model.effortSelected === true}
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}

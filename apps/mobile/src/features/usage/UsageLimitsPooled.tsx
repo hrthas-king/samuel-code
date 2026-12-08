@@ -508,11 +508,18 @@ export function UsageLimitsSection({
         return (
           <Fragment key={pool.driver}>
             <View className="gap-3">
-              <View className="flex-row items-center gap-2 px-1">
-                <ProviderIcon provider={pool.driver} size={18} />
-                <Text className="text-base font-t3-medium text-foreground">
-                  {providerClients.get(pool.driver)?.label ?? pool.driver}
-                </Text>
+              <View className="gap-1 px-1">
+                <View className="flex-row items-center gap-2">
+                  <ProviderIcon provider={pool.driver} size={18} />
+                  <Text className="text-base font-t3-medium text-foreground">
+                    {providerClients.get(pool.driver)?.label ?? pool.driver}
+                  </Text>
+                </View>
+                {pool.driver === "antigravity" ? (
+                  <Text className="text-xs text-foreground-muted">
+                    <T>Live quota is read from the local Antigravity CLI account (agy usage).</T>
+                  </Text>
+                ) : null}
               </View>
               {windows.map((window) => {
                 const details =

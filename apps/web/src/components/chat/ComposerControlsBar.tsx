@@ -165,6 +165,7 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const activeModelOptions = composerModelOptions?.[selectedInstanceId];
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -208,6 +209,9 @@ export function ComposerControlsBar(props: {
           ? (activeThreadModelSelection?.model ?? selectedModelForPickerWithCustomFallback)
           : selectedModelForPickerWithCustomFallback
       }
+      {...(activeModelOptions ? { activeModelOptions } : {})}
+      activePromptUltrathink={promptUltrathink !== "none"}
+      reportedModelSelection={reportedModelSelection ?? null}
       lockedProvider={lockedProvider}
       lockedContinuationGroupKey={lockedContinuationGroupKey}
       instanceEntries={providerInstanceEntries}

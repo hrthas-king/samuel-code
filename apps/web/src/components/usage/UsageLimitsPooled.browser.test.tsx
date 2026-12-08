@@ -94,6 +94,82 @@ it("explains local history when an enabled Antigravity connection has no live li
     .not.toBeInTheDocument();
 });
 
+it("renders pooled bars and local CLI attribution when Antigravity reports live limits", async () => {
+  const antigravity: ServerProvider = {
+    ...managedChatGpt("antigravity", "Antigravity"),
+    driver: ProviderDriverKind.make("antigravity"),
+    usageLimits: {
+      checkedAt,
+      windows: [
+        {
+          id: "gemini-5h",
+          kind: "session",
+          label: "Gemini Models · 5h",
+          usedPercent: 6,
+          windowDurationMins: 300,
+          resetsAt: "2026-10-25T19:00:00.000Z",
+        },
+        {
+          id: "gemini-weekly",
+          kind: "weekly",
+          label: "Gemini Models · Weekly",
+          usedPercent: 4,
+          windowDurationMins: 10080,
+          resetsAt: "2026-11-01T16:00:00.000Z",
+        },
+      ],
+    },
+  };
+  const presentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      {
+        entry: { target: { label: "Desk" } },
+        serverConfig: { providers: [antigravity] },
+      },
+    ],
+  ]);
+
+  await using screen = await render(
+    <UsageLimitsPooled presentations={presentations} now={Date.parse(checkedAt)} />,
+  );
+  await expect.element(screen.getByRole("heading", { name: "Antigravity" })).toBeVisible();
+  await expect.element(screen.getByText("Gemini Models · 5h")).toBeVisible();
+  await expect.element(screen.getByText("94%").first()).toBeVisible();
+  await expect
+    .element(screen.getByText(/Live quota is read from the local Antigravity CLI account/))
+    .toBeVisible();
+  await expect
+    .element(screen.getByText(/reads history from local Antigravity/))
+    .not.toBeInTheDocument();
+
+  // Withdrawing limits via bare unsupported restores the Antigravity history explanation instead of an empty state.
+  const withdrawnPresentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      {
+        entry: { target: { label: "Desk" } },
+        serverConfig: {
+          providers: [
+            {
+              ...antigravity,
+              usageLimits: {
+                checkedAt,
+                windows: [],
+                unavailable: { reason: "unsupported" as const },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  ]);
+  await screen.rerender(
+    <UsageLimitsPooled presentations={withdrawnPresentations} now={Date.parse(checkedAt)} />,
+  );
+  await expect.element(screen.getByText(/reads history from local Antigravity/)).toBeVisible();
+});
+
 describe("UsageLimitsPooled next refill", () => {
   it("skips elapsed resets while waiting for refreshed account data", async () => {
     function account(instanceId: string, usedPercent: number, resetsAt: string): ServerProvider {

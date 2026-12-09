@@ -34,19 +34,21 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
-- **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
+- **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). In-sidebar drag-reordering applies in flat-inbox mode (on mobile, use **Arrange threads** or **Move up / Move down** in the thread menu; custom order syncs across devices with an up-to-date server).
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Text generation → Thread title instructions** (global or per-project).
 
-### Working section (beta)
+### Workspaces (group threads by workspace)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
+Enabled by default on web and desktop (**Settings → Threads → Group threads by workspace**, per device) to group active threads into collapsible project folders under **Workspaces**. Folders preview the 5 most recent threads with **Show all** to expand; **Pinned** stays above, and **Snoozed** and **Settled** stay below. Dragging a thread onto the composer works in both modes.
+
+Turn **Group threads by workspace** off to use the flat-inbox layout with in-sidebar drag-reordering and the **Working** section.
+
+### Working section (flat-inbox mode & mobile)
+
+Enabled by default (**Settings → General → Working section**, per device). In flat-inbox mode and on mobile, unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
 While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
-
-### Group threads by project (beta)
-
-Enable **Settings → Labs → Boring sidebar (group by project)** on web/desktop (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and sidebar drag-reordering are disabled (dragging a thread onto the composer still works).
 
 ## Settle, snooze, and archive
 

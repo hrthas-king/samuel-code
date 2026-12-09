@@ -1,5 +1,6 @@
 import "~/index.css";
 
+import type { CSSProperties } from "react";
 import { EnvironmentId } from "@samuel/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@samuel/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -12,6 +13,7 @@ import { act, render, stubGlobal } from "../../test/render";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import { subscribePreviewAction } from "./preview/previewActionBus";
+import { Sidebar, SidebarInset, SidebarProvider } from "./ui/sidebar";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
@@ -307,6 +309,229 @@ it("drags a Shift-clicked range and closes it from a selected tab's menu", async
   expect(onCloseSelectedSurfaces).toHaveBeenCalledExactlyOnceWith([DIFF_SURFACE, files]);
 });
 
+it("keeps primary range-selection fill visible on both active and inactive tabs in dark mode", async () => {
+  const files: RightPanelSurface = { id: "files", kind: "files" };
+  const linkedItems: RightPanelSurface = { id: "pull-requests", kind: "pull-requests" };
+  await using screen = await render(
+    <div className="dark">
+      <RightPanelTabs
+        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+        surfaces={[DIFF_SURFACE, files, linkedItems]}
+      >
+        {null}
+      </RightPanelTabs>
+    </div>,
+  );
+
+  const diffTabEl = screen
+    .getByRole("button", { name: "Diff", exact: true })
+    .element()
+    .closest<HTMLElement>("[data-active-tab]")!;
+  const filesTab = screen.getByRole("button", { name: "Files", exact: true });
+  const filesTabEl = filesTab.element().closest<HTMLElement>("[data-active-tab]")!;
+  const linkedTabEl = screen
+    .getByRole("button", { name: "Linked items", exact: true })
+    .element()
+    .closest<HTMLElement>("[data-active-tab]")!;
+  const unselectedActiveBg = getComputedStyle(diffTabEl).backgroundColor;
+  const unselectedInactiveBg = getComputedStyle(filesTabEl).backgroundColor;
+
+  await userEvent.click(filesTab, { modifiers: ["Shift"] });
+  await expect.element(filesTab).toHaveAttribute("aria-pressed", "true");
+
+  const hoveredSelectedBg = getComputedStyle(filesTabEl).backgroundColor;
+  await userEvent.hover(linkedTabEl);
+  expect(diffTabEl.dataset.selectedTab).toBe("true");
+  expect(filesTabEl.dataset.selectedTab).toBe("true");
+  expect(linkedTabEl.dataset.selectedTab).toBeUndefined();
+  const selectedActiveBg = getComputedStyle(diffTabEl).backgroundColor;
+  const selectedInactiveBg = getComputedStyle(filesTabEl).backgroundColor;
+  expect(selectedActiveBg).not.toBe(unselectedActiveBg);
+  expect(selectedInactiveBg).not.toBe(unselectedInactiveBg);
+  expect(hoveredSelectedBg).not.toBe(unselectedInactiveBg);
+  expect(hoveredSelectedBg).not.toBe(selectedInactiveBg);
+  expect(selectedActiveBg).toBe(selectedInactiveBg);
+});
+
+it("renders an independent floating rounded right pane with an 8px gap and supports maximize and collapse inside SidebarInset", async () => {
+  await page.viewport(1280, 800);
+  const splitLayout = (options: { open: boolean; maximized: boolean }) => (
+    <SidebarProvider
+      className="h-dvh! min-h-0!"
+      style={{ "--sidebar-width": "240px" } as CSSProperties}
+    >
+      <Sidebar variant="inset" collapsible="offcanvas">
+        <span>Navigation</span>
+      </Sidebar>
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+        <div data-workspace-split-layout="" className="relative flex min-h-0 flex-1">
+          <div
+            data-workspace-primary-pane=""
+            data-workspace-primary-pane-hidden={options.maximized ? "true" : undefined}
+            className={
+              options.maximized
+                ? "flex min-h-0 min-w-0 w-0 flex-none flex-col overflow-x-hidden"
+                : "flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden"
+            }
+          >
+            <div>Primary column</div>
+          </div>
+          <RightPanelTabs
+            {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+            open={options.open}
+            maximized={options.maximized}
+            defaultWidth={400}
+            widthStorageKey="test:floating-right-pane-width"
+          >
+            <div data-testid="floating-panel-body">Right pane body</div>
+          </RightPanelTabs>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+
+  try {
+    await using screen = await render(splitLayout({ open: true, maximized: false }), {
+      router: false /* layout check only */,
+    });
+    const inset = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inset"]')!;
+    const primary = screen.container.querySelector<HTMLElement>("[data-workspace-primary-pane]")!;
+    const rightHost = screen.container.querySelector<HTMLElement>(
+      '[data-preview-panel-mode="inline"]',
+    )!;
+    const clip = rightHost.querySelector<HTMLElement>("[data-browser-surface-clip]")!;
+
+    expect(getComputedStyle(inset).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(getComputedStyle(inset).backgroundImage).toBe("none");
+    expect(getComputedStyle(inset).borderTopWidth).toBe("0px");
+    expect(getComputedStyle(inset).overflow).toBe("visible");
+
+    expect(getComputedStyle(primary).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(primary).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(rightHost).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(rightHost).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(clip).borderBottomLeftRadius).toBe("15px");
+
+    const primaryRect = primary.getBoundingClientRect();
+    const rightRect = rightHost.getBoundingClientRect();
+    const surfaceContent = rightHost.querySelector<HTMLElement>(
+      "[data-right-panel-surface-content]",
+    )!;
+    const resizeHandle = rightHost.querySelector<HTMLElement>('[role="separator"]')!;
+    expect(Math.round(rightRect.left - primaryRect.right)).toBe(8);
+    expect(Math.round(rightRect.width)).toBe(400);
+    expect(Math.round(surfaceContent.getBoundingClientRect().width)).toBe(398);
+
+    // Dragging the separator centered inside the 8px gap resizes host and clipped inner width (width - 2px).
+    const pointer = { bubbles: true, pointerId: 1, button: 0 };
+    using _capture = vi.spyOn(resizeHandle, "setPointerCapture").mockImplementation(() => {});
+    await act(() => {
+      resizeHandle.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientX: 600 }));
+      resizeHandle.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: 560 }));
+    });
+    await vi.waitFor(() => {
+      expect(Math.round(rightHost.getBoundingClientRect().width)).toBe(440);
+      expect(Math.round(surfaceContent.getBoundingClientRect().width)).toBe(438);
+    });
+    await act(() => {
+      resizeHandle.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 560 }));
+    });
+
+    await screen.rerender(splitLayout({ open: true, maximized: true }));
+    expect(primary.getBoundingClientRect().width).toBe(0);
+    expect(getComputedStyle(primary).borderTopWidth).toBe("0px");
+    expect(rightHost.getBoundingClientRect().left).toBe(inset.getBoundingClientRect().left);
+    expect(Math.round(rightHost.getBoundingClientRect().width)).toBe(
+      Math.round(inset.getBoundingClientRect().width),
+    );
+
+    await screen.rerender(splitLayout({ open: false, maximized: false }));
+    expect(rightHost.getBoundingClientRect().width).toBe(0);
+    expect(getComputedStyle(rightHost).borderTopWidth).toBe("0px");
+    expect(getComputedStyle(rightHost).marginInlineStart).toBe("0px");
+  } finally {
+    localStorage.removeItem("test:floating-right-pane-width");
+  }
+});
+
+it("keeps an inline right pane flush inside a single-pane SidebarInset without data-workspace-split-layout", async () => {
+  await page.viewport(1280, 800);
+  const layout = (split: boolean) => (
+    <SidebarProvider
+      className="h-dvh! min-h-0!"
+      style={{ "--sidebar-width": "240px" } as CSSProperties}
+    >
+      <Sidebar variant="inset" collapsible="offcanvas">
+        <span>Navigation</span>
+      </Sidebar>
+      <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+        <div
+          data-workspace-split-layout={split ? "" : undefined}
+          className="relative flex min-h-0 flex-1"
+        >
+          <div
+            data-testid="primary-column"
+            data-workspace-primary-pane={split ? "" : undefined}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden"
+          >
+            <div>Primary column</div>
+          </div>
+          <RightPanelTabs
+            {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+            open
+            maximized={false}
+            defaultWidth={400}
+            widthStorageKey="test:single-pane-vs-split-right-pane-width"
+          >
+            <div data-testid="inline-panel-body">Right pane body</div>
+          </RightPanelTabs>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
+
+  try {
+    await using screen = await render(layout(false), {
+      router: false /* layout check only */,
+    });
+    const inset = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inset"]')!;
+    const primary = screen.getByTestId("primary-column").element();
+    const rightHost = screen.container.querySelector<HTMLElement>(
+      '[data-preview-panel-mode="inline"]',
+    )!;
+    const clip = rightHost.querySelector<HTMLElement>("[data-browser-surface-clip]")!;
+    const surfaceContent = rightHost.querySelector<HTMLElement>(
+      "[data-right-panel-surface-content]",
+    )!;
+
+    expect(getComputedStyle(inset).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(inset).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(rightHost).marginLeft).toBe("0px");
+    expect(getComputedStyle(rightHost).borderTopLeftRadius).toBe("0px");
+    expect(getComputedStyle(rightHost).borderLeftWidth).toBe("1px");
+    expect(getComputedStyle(rightHost).borderRightWidth).toBe("0px");
+    expect(getComputedStyle(rightHost).boxShadow).toBe("none");
+    expect(getComputedStyle(clip).borderBottomLeftRadius).toBe("0px");
+    expect(
+      Math.round(rightHost.getBoundingClientRect().left - primary.getBoundingClientRect().right),
+    ).toBe(0);
+    expect(Math.round(surfaceContent.getBoundingClientRect().width)).toBe(399);
+
+    await screen.rerender(layout(true));
+    expect(getComputedStyle(rightHost).marginLeft).toBe("8px");
+    expect(getComputedStyle(rightHost).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(rightHost).borderLeftWidth).toBe("1px");
+    expect(getComputedStyle(rightHost).borderRightWidth).toBe("1px");
+    expect(getComputedStyle(clip).borderBottomLeftRadius).toBe("15px");
+    expect(
+      Math.round(rightHost.getBoundingClientRect().left - primary.getBoundingClientRect().right),
+    ).toBe(8);
+    expect(Math.round(surfaceContent.getBoundingClientRect().width)).toBe(398);
+  } finally {
+    localStorage.removeItem("test:single-pane-vs-split-right-pane-width");
+  }
+});
+
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
 // uncancelled button 3/4 mouseup.
 function releaseThumbButton(
@@ -393,7 +618,11 @@ describe("device tab rename", () => {
     await expect.element(screen.getByRole("textbox", { name: "Device tab name" })).toBeVisible();
     await userEvent.keyboard("{Escape}");
 
-    await userEvent.dblClick(tab, { position: { x: width - 2, y: 1 } });
+    await userEvent.dblClick(tab, { position: { x: width - 2, y: 12 } });
+    await expect.element(screen.getByRole("textbox", { name: "Device tab name" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.dblClick(tab, { position: { x: Math.round(width / 2), y: 1 } });
     await expect.element(screen.getByRole("textbox", { name: "Device tab name" })).toBeVisible();
   });
 

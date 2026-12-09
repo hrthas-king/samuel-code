@@ -267,6 +267,8 @@ import {
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarTopNav } from "./sidebar/SidebarTopNav";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -350,7 +352,7 @@ const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Ma
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
-const FOLDER_PREVIEW_COUNT = 6;
+const FOLDER_PREVIEW_COUNT = 5;
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
 const REVEAL_ROW_CLASS_NAME =
@@ -950,6 +952,43 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
+function SidebarWorkspacesHeader({
+  hasPinnedThreads,
+  onAddProject,
+}: {
+  readonly hasPinnedThreads: boolean;
+  readonly onAddProject: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <li
+      data-testid="sidebar-workspaces-header"
+      className={cn(
+        "mb-0.5 flex h-7 list-none items-center justify-between gap-2 px-(--sidebar-row-content-inset)",
+        hasPinnedThreads && "mt-2",
+      )}
+    >
+      <span className="min-w-0 truncate text-2xs font-semibold tracking-wider uppercase text-sidebar-muted-foreground">
+        <T>Workspaces</T>
+      </span>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt`Add project`}
+            onClick={onAddProject}
+          />
+        }
+        label={gt`Add project`}
+      >
+        <PlusIcon aria-hidden />
+      </SharedTooltipTrigger>
+    </li>
+  );
+}
+
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1314,6 +1353,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
+  const toggleProjectGroupPinStable = useStableCallback(toggleProjectGroupPin);
+  const copyProjectFolderPath = useStableCallback((group: SidebarProjectSnapshot) => {
+    copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
+  });
+  const openProjectFolderSettings = useStableCallback((group: SidebarProjectSnapshot) => {
+    openProjectSettings(group);
+  });
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1414,8 +1460,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    keepEmptyFolders: (group) => scopedProjectGroups.length > 0 || !group.archived,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3431,6 +3476,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
+        <SidebarGroup>
+          <SidebarTopNav />
+        </SidebarGroup>
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
@@ -3508,6 +3556,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </p>
             )
           ) : null}
+          {!isSearchingThreads && projectFolders !== null && sidebarListItems.length === 0 ? (
+            <ul className="flex flex-col gap-px">
+              <SidebarWorkspacesHeader
+                hasPinnedThreads={false}
+                onAddProject={openAddProjectCommandPalette}
+              />
+            </ul>
+          ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {!isSearchingThreads &&
           !hasProjectFolders &&
@@ -3518,20 +3574,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             snoozedThreads.length ===
             0 &&
           (settledCount === 0 || scopedProjectGroups.length > 0) ? (
-            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
+            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
               {projects.length === 0 ? (
                 <>
                   <span>
                     <T>No projects yet</T>
                   </span>
-                  <button
-                    type="button"
-                    onClick={openAddProjectCommandPalette}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    <PlusIcon className="-mx-0.5 size-3" />
-                    <T>Add project</T>
-                  </button>
+                  {projectFolders === null ? (
+                    <button
+                      type="button"
+                      onClick={openAddProjectCommandPalette}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                    >
+                      <PlusIcon className="-mx-0.5 size-3" />
+                      <T>Add project</T>
+                    </button>
+                  ) : null}
                 </>
               ) : scopedProjectGroups.length > 0 ? (
                 <>
@@ -3717,6 +3775,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
+                        items.push(
+                          <SidebarWorkspacesHeader
+                            key="workspaces-header"
+                            hasPinnedThreads={pinnedThreads.length > 0}
+                            onAddProject={openAddProjectCommandPalette}
+                          />,
+                        );
                         for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
@@ -3726,8 +3791,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              canPin={canPinProject(folder.group)}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onTogglePin={toggleProjectGroupPinStable}
+                              onCopyPath={copyProjectFolderPath}
+                              onOpenSettings={openProjectFolderSettings}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
@@ -3753,15 +3822,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     aria-hidden
                                     className={cn("size-4 shrink-0", !showMore && "rotate-180")}
                                   />
-                                  {showMore
-                                    ? gt`${plural(
-                                        { count: folder.hiddenThreads.length },
-                                        {
-                                          one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                          other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                        },
-                                      )}`
-                                    : gt`Show less`}
+                                  {showMore ? gt`Show all` : gt`Show less`}
                                 </button>
                               </li>,
                             );

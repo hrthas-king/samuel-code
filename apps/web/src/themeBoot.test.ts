@@ -1,4 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import {
+  BUILT_IN_THEMES,
+  SAMUEL_CODE_DARK_THEME_COLORS,
+  SAMUEL_CODE_LIGHT_THEME_COLORS,
+} from "@samuel/shared/themePalettes";
 
 import indexHtml from "../index.html?raw";
 import {
@@ -6,15 +11,13 @@ import {
   ENVIRONMENT_THEMES_STORAGE_KEY,
   getDefaultThemeColors,
   getThemeColorsForMode,
+  getThemeModes,
   invalidateCustomThemes,
   isKnownThemePreference,
   publishedThemeDefinitions,
   resolveThemeAppearance,
   SAMUEL_CHAT_THEME,
-  EMBER_THEME,
   GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
@@ -256,6 +259,29 @@ describe("index.html boot script", () => {
     expect(boot.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
   });
 
+  it.each([
+    ["light", SAMUEL_CODE_LIGHT_THEME_COLORS],
+    ["dark", SAMUEL_CODE_DARK_THEME_COLORS],
+  ] as const)("paints separate %s canvas and chrome before runtime", (appearance, colors) => {
+    for (const options of [
+      { prefersDark: appearance === "dark" },
+      { prefersDark: appearance !== "dark", storage: { [THEME_STORAGE_KEY]: appearance } },
+      { prefersDark: appearance === "dark", storageThrows: true },
+    ]) {
+      const boot = runBootScript(options);
+      expect(boot.isDark).toBe(appearance === "dark");
+      expect(boot.themeId).toBeUndefined();
+      expect(boot.bootVariables).toMatchObject({
+        "--boot-background": colors.canvas,
+        "--boot-foreground": colors.text,
+        "--boot-accent": colors.accent,
+        "--boot-chrome": colors.chrome,
+      });
+      expect(boot.backgroundColor).toBe(colors.chrome);
+      expect(boot.metaContent).toBe(colors.chrome);
+    }
+  });
+
   it("accepts exponent-form OKLCH before the runtime mounts", () => {
     const colors = {
       canvas: "oklch(9.5e-1 1e-2 2.8e2)",
@@ -310,25 +336,23 @@ describe("index.html boot script", () => {
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [SAMUEL_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
-      expect(theme.appearance).toBe("light");
-      for (const mode of ["light", "dark"] as const) {
-        const colors = getThemeColorsForMode(theme, mode);
-        expect(colors).not.toBeNull();
-        const boot = runBootScript({
-          storage: {
-            [THEME_STORAGE_KEY]: theme.id,
-            [THEME_APPEARANCE_MODE_STORAGE_KEY]: mode,
-          },
-          prefersDark: mode === "dark",
-        });
-        expect(boot.themeId).toBe(theme.id);
-        expect(boot.isDark).toBe(mode === "dark");
-        expect(boot.bootVariables["--boot-background"]).toBe(colors!.canvas);
-        expect(boot.bootVariables["--boot-foreground"]).toBe(colors!.text);
-        expect(boot.bootVariables["--boot-accent"]).toBe(colors!.accent);
-        expect(boot.backgroundColor).toBe(colors!.chrome);
-        expect(boot.metaContent).toBe(colors!.chrome);
+    for (const theme of BUILT_IN_THEMES) {
+      for (const storedMode of ["light", "dark", "system", null] as const) {
+        const storage: Record<string, string> = { [THEME_STORAGE_KEY]: theme.id };
+        if (storedMode !== null) storage[THEME_APPEARANCE_MODE_STORAGE_KEY] = storedMode;
+        const prefersDark = theme.appearance === "light";
+        const systemMode = prefersDark ? "dark" : "light";
+        const wantedMode = storedMode === "system" ? systemMode : (storedMode ?? theme.appearance);
+        const mode = getThemeModes(theme).includes(wantedMode) ? wantedMode : theme.appearance;
+        const colors = getThemeColorsForMode(theme, mode)!;
+        const boot = runBootScript({ storage, prefersDark });
+        expect(boot.themeId, theme.id).toBe(theme.id);
+        expect(boot.isDark, theme.id).toBe(mode === "dark");
+        expect(boot.bootVariables["--boot-background"]).toBe(colors.canvas);
+        expect(boot.bootVariables["--boot-foreground"]).toBe(colors.text);
+        expect(boot.bootVariables["--boot-accent"]).toBe(colors.accent);
+        expect(boot.backgroundColor).toBe(colors.chrome);
+        expect(boot.metaContent).toBe(colors.chrome);
       }
     }
   });
@@ -395,14 +419,5 @@ describe("index.html boot script", () => {
     expect(boot.bootVariables["--boot-accent"]).toBe(getDefaultThemeColors("dark").accent);
     expect(boot.backgroundColor).toBe(DEFAULT_DARK_CHROME);
     expect(boot.metaContent).toBe(DEFAULT_DARK_CHROME);
-  });
-
-  it("follows the OS appearance when storage is unavailable", () => {
-    const light = runBootScript({ storageThrows: true, prefersDark: false });
-    expect(light.isDark).toBe(false);
-    expect(light.themeId).toBeUndefined();
-
-    const dark = runBootScript({ storageThrows: true, prefersDark: true });
-    expect(dark.isDark).toBe(true);
   });
 });

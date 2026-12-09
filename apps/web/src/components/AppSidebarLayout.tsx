@@ -49,6 +49,7 @@ import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
+  resolveFloatingInsetHorizontalChromePx,
   resolveInitialThreadSidebarWidth,
   resolveThreadSidebarMaximumWidth,
   resolveThreadSidebarMinimumWidth,
@@ -78,6 +79,12 @@ function subscribeToViewportWidth(onChange: () => void): () => void {
 
 function readViewportWidth(): number {
   return window.innerWidth;
+}
+
+function readRootFontSizePx(): number {
+  if (typeof document === "undefined") return 16;
+  const parsed = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 16;
 }
 
 // Cache the synchronous fullscreen IPC read until subscription.
@@ -315,7 +322,13 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  allowCollapsedInsetShift,
+}: {
+  readonly showSidebar: boolean;
+  readonly allowCollapsedInsetShift: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -388,7 +401,15 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     <div
       ref={appShellCommandsRef}
       className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
+        "pointer-events-none fixed left-[calc(var(--workspace-controls-left)+var(--workspace-pane-control-inset,0px))] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-base-height)] items-center",
+        "[[data-panel-animations=true]_&]:transition-[left]",
+        "[[data-panel-animations=true]_&]:duration-(--panel-animation-duration)",
+        "[[data-panel-animations=true]_&]:ease-out",
+        "[[data-sidebar-drag-state]_&]:transition-none! [[data-sidebar-drag-state]_&]:duration-0!",
+        allowCollapsedInsetShift && [
+          "md:[[data-slot=sidebar-wrapper]:not([data-sidebar-drag-state=expanded]):has([data-slot=sidebar][data-variant=inset][data-collapsible=offcanvas])_&]:[--workspace-pane-control-inset:var(--pane-inset)]",
+          "md:[[data-slot=sidebar-wrapper][data-sidebar-drag-state=collapsed]:has([data-slot=sidebar][data-variant=inset][data-collapsible-mode=offcanvas])_&]:[--workspace-pane-control-inset:var(--pane-inset)]",
+        ],
         mobileSidebarSheetMounted && "hidden",
       )}
       data-sidebar-control=""
@@ -420,9 +441,11 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 export function AppSidebarLayout({
   children,
   showSidebar = true,
+  electron = isElectron,
 }: {
   children: ReactNode;
   showSidebar?: boolean;
+  electron?: boolean;
 }) {
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
@@ -436,13 +459,21 @@ export function AppSidebarLayout({
   const showingBots = pathname === "/bots" || pathname.startsWith("/bots/");
   const panelAnimationsSuppressed = usePanelNavigationSuppression(pathname);
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
-  const isMacosDesktop = isElectron && isMacPlatform(navigator.platform);
+  const isMacosDesktop = electron && isMacPlatform(navigator.platform);
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [headerWidth, setHeaderWidth] = useState(0);
+  const floatingInsetHorizontalChromePx = resolveFloatingInsetHorizontalChromePx(
+    viewportWidth,
+    readRootFontSizePx(),
+  );
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(headerWidth);
-  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(
+    viewportWidth,
+    sidebarMinimumWidth,
+    floatingInsetHorizontalChromePx,
+  );
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -477,9 +508,10 @@ export function AppSidebarLayout({
       >
         {showSidebar ? (
           <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setHeaderWidth} />
+            <SidebarBrandWidthProbe isElectron={electron} onWidthChange={setHeaderWidth} />
             <Sidebar
               side="left"
+              variant="inset"
               collapsible={showingBots ? "icon" : "offcanvas"}
               data-app-sidebar=""
               {...sidebarArea}
@@ -491,14 +523,15 @@ export function AppSidebarLayout({
                 minWidth: sidebarMinimumWidth,
                 shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
                   nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                  wrapper.clientWidth - nextWidth >=
+                    THREAD_MAIN_CONTENT_MIN_WIDTH + floatingInsetHorizontalChromePx,
                 storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
                 onResize: setSidebarWidth,
               }}
               style={windowControlsInsetStyle}
             >
               {showingBots ? (
-                <BotRosterSidebar isElectron={isElectron} />
+                <BotRosterSidebar isElectron={electron} />
               ) : (
                 <ThreadSidebar routeReveal={sidebarRouteReveal} />
               )}
@@ -508,8 +541,18 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
+        <SidebarControl
+          showSidebar={showSidebar}
+          allowCollapsedInsetShift={!isMacosDesktop || isWindowFullscreen}
+        />
+        {electron ? (
+          <div
+            aria-hidden
+            data-electron-top-drag-strip=""
+            className="hidden md:block fixed inset-x-0 top-0 z-10 h-[calc(var(--workspace-controls-top)+var(--pane-top-inset)+1px)] drag-region"
+          />
+        ) : null}
+        {electron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

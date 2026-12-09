@@ -66,7 +66,7 @@ import {
 } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import { AppRouteModal, AppRouteModalBackButton, AppRouteModalPane } from "../AppRouteModal";
 import { Skeleton } from "../ui/skeleton";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -118,6 +118,8 @@ function isUsageWindowDays(value: number): value is UsagePagePreferences["window
 }
 
 const providerLabel = (provider: UsageProviderKind) => PROVIDER_PRESENTATION[provider].label;
+const USAGE_CARD_CLASS =
+  "rounded-xl border border-border/75 bg-card p-4 shadow-(--shadow-card) sm:p-5";
 
 function usageLoading(
   showingKept: boolean,
@@ -380,36 +382,39 @@ export function UsagePage() {
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
   const topbarContent = (
-    <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
-      <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
-        <WorkspaceBreadcrumbItem>
-          <h1>
-            <T>Usage</T>
-          </h1>
-        </WorkspaceBreadcrumbItem>
-        <WorkspaceBreadcrumbSeparator />
-        <WorkspaceBreadcrumbItem className="min-w-10 shrink">
-          <UsageEnvironmentFilter
-            environments={environments}
-            selectedEnvironments={selectedEnvironments}
-            selectedEnvironmentIds={selectedEnvironmentIds}
-            onSelectionChange={setSelectedEnvironmentIds}
-            showUsageStatus={!showingLimits}
-            refreshing={refreshingUsage}
-            isPartial={isPartial}
-            duplicateSources={merged.duplicateSources}
-            contractMismatches={merged.contractMismatches}
-            onOpenModelPrices={() => setPriceDialog({})}
-          />
-        </WorkspaceBreadcrumbItem>
-        <WorkspaceBreadcrumbSeparator />
-        <WorkspaceBreadcrumbItem current className="min-w-10">
-          <UsageProviderFilter
-            hiddenProviders={hiddenProviders}
-            onChange={(next) => updatePreferences({ hiddenProviders: next })}
-          />
-        </WorkspaceBreadcrumbItem>
-      </WorkspaceBreadcrumb>
+    <div className="grid w-full min-w-0 items-center gap-x-3 gap-y-1 py-2 @xl/usage-header:grid-cols-[minmax(0,1fr)_auto] @4xl/usage-header:flex">
+      <div className="flex min-w-0 items-center gap-2">
+        <AppRouteModalBackButton />
+        <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`}>
+          <WorkspaceBreadcrumbItem>
+            <h1 className="font-semibold text-foreground">
+              <T>Usage</T>
+            </h1>
+          </WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumbSeparator />
+          <WorkspaceBreadcrumbItem className="min-w-10 shrink">
+            <UsageEnvironmentFilter
+              environments={environments}
+              selectedEnvironments={selectedEnvironments}
+              selectedEnvironmentIds={selectedEnvironmentIds}
+              onSelectionChange={setSelectedEnvironmentIds}
+              showUsageStatus={!showingLimits}
+              refreshing={refreshingUsage}
+              isPartial={isPartial}
+              duplicateSources={merged.duplicateSources}
+              contractMismatches={merged.contractMismatches}
+              onOpenModelPrices={() => setPriceDialog({})}
+            />
+          </WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumbSeparator />
+          <WorkspaceBreadcrumbItem current className="min-w-10">
+            <UsageProviderFilter
+              hiddenProviders={hiddenProviders}
+              onChange={(next) => updatePreferences({ hiddenProviders: next })}
+            />
+          </WorkspaceBreadcrumbItem>
+        </WorkspaceBreadcrumb>
+      </div>
       {!showingLimits ? (
         <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
           {windowLabel}
@@ -523,10 +528,9 @@ export function UsagePage() {
 
   return (
     <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
+      <AppRouteModalPane className="md:ms-(--pane-inset)">
+        <header className="@container/usage-header flex min-h-(--workspace-topbar-height) shrink-0 items-center border-b border-border/60 px-3 sm:px-4">
           {topbarContent}
-          <AppRouteModalClose />
         </header>
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
@@ -579,7 +583,7 @@ export function UsagePage() {
             )}
           </WorkspacePageContainer>
         </ScrollArea>
-      </div>
+      </AppRouteModalPane>
       {showingLimits ? null : (
         <UsageModelDialogHost
           models={merged.models}
@@ -687,8 +691,8 @@ function UsageOverview({
           {message}
         </p>
       ))}
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-5">
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+        <div className={cn(USAGE_CARD_CLASS, "flex min-w-0 flex-col gap-5")}>
           <div className="flex flex-col gap-1">
             <p
               className={cn(
@@ -813,7 +817,7 @@ function UsageOverview({
           })}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className={cn(USAGE_CARD_CLASS, "flex min-w-0 flex-col gap-3")}>
           <h2 className="text-sm font-medium text-foreground">
             {shownHourly
               ? metric === "tokens"
@@ -839,7 +843,7 @@ function UsageOverview({
         </div>
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section className={cn(USAGE_CARD_CLASS, "flex flex-col gap-2")}>
         <h2 className="text-sm font-medium text-foreground">
           <T>Totals</T>
         </h2>
@@ -874,7 +878,11 @@ function UsageOverview({
 
       {merged.totalTokens > 0 ? (
         <section
-          className={cn("grid gap-x-12 gap-y-8 lg:grid-cols-2", figureClass(loadingPartial))}
+          className={cn(
+            USAGE_CARD_CLASS,
+            "grid gap-x-12 gap-y-8 lg:grid-cols-2",
+            figureClass(loadingPartial),
+          )}
         >
           {metric === "tokens" ? (
             <UsageShareBar
@@ -902,7 +910,7 @@ function UsageOverview({
         </section>
       ) : null}
 
-      <section className="flex flex-col gap-3">
+      <section className={cn(USAGE_CARD_CLASS, "flex flex-col gap-3")}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>
@@ -1408,8 +1416,8 @@ function UsageSkeleton() {
   const gt = useGT();
   return (
     <>
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-5">
+      <section className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+        <div className={cn(USAGE_CARD_CLASS, "flex min-w-0 flex-col gap-5")}>
           <div className="flex flex-col gap-1">
             <Skeleton className="h-10 w-36" />
             <Skeleton className="h-4 w-32" />
@@ -1429,7 +1437,7 @@ function UsageSkeleton() {
           ))}
         </div>
 
-        <div className="flex flex-col gap-3">
+        <div className={cn(USAGE_CARD_CLASS, "flex min-w-0 flex-col gap-3")}>
           <Skeleton className="h-5 w-24" />
           <div className="flex flex-col gap-1">
             <Skeleton className="ml-16 h-56" />
@@ -1438,7 +1446,7 @@ function UsageSkeleton() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section className={cn(USAGE_CARD_CLASS, "flex flex-col gap-2")}>
         <h2 className="text-sm font-medium text-foreground">
           <T>Totals</T>
         </h2>
@@ -1453,15 +1461,15 @@ function UsageSkeleton() {
         />
       </section>
 
-      <section className="grid gap-x-12 gap-y-8 lg:grid-cols-2">
+      <section className={cn(USAGE_CARD_CLASS, "grid gap-x-12 gap-y-8 lg:grid-cols-2")}>
         <div className="flex flex-col gap-2.5">
           <Skeleton className="h-5 w-28" />
           <Skeleton className="h-2" />
-          <Skeleton className="h-4 w-72" />
+          <Skeleton className="h-4 w-72 max-w-full" />
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
+      <section className={cn(USAGE_CARD_CLASS, "flex flex-col gap-3")}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-medium text-foreground">
             <T>Breakdown</T>

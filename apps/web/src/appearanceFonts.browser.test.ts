@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import "~/index.css";
-import { applyAppearanceFontVariables } from "./appearanceFonts";
+import {
+  appearanceFontStack,
+  applyAppearanceFontVariables,
+  DEFAULT_SANS_FONT_STACK,
+  displayFontFamily,
+  getRecommendedSansFontFamilies,
+  isFontFamilyAvailable,
+  resolveDefaultFamilyLabel,
+  SYSTEM_UI_FONT_LABEL,
+} from "./appearanceFonts";
 
 function renderedFontSize(style: (probe: HTMLElement) => void): string {
   const probe = document.createElement("div");
@@ -24,6 +33,54 @@ const touchComposerFontSize = () =>
   renderedFontSize((probe) => {
     probe.style.fontSize = "var(--font-size-prompt-touch)";
   });
+
+describe("interface font choices", () => {
+  it("resolves the System UI label and CSS generic to the default stack", () => {
+    expect(resolveDefaultFamilyLabel(DEFAULT_SANS_FONT_STACK)).toBe(SYSTEM_UI_FONT_LABEL);
+    for (const alias of [SYSTEM_UI_FONT_LABEL, "system-ui"]) {
+      expect(isFontFamilyAvailable(alias)).toBe(true);
+      expect(displayFontFamily(alias)).toBe(DEFAULT_SANS_FONT_STACK);
+      expect(appearanceFontStack(alias, DEFAULT_SANS_FONT_STACK)).toBe(DEFAULT_SANS_FONT_STACK);
+    }
+    expect(appearanceFontStack("", DEFAULT_SANS_FONT_STACK)).toBe(DEFAULT_SANS_FONT_STACK);
+  });
+
+  it("recommends only installed families in curated order without duplicates", () => {
+    expect(
+      getRecommendedSansFontFamilies(["MiSans", "Roboto", "Consolas", "INTER", "Inter"]),
+    ).toEqual(["Inter", "Roboto", "MiSans"]);
+  });
+
+  it("applies the CSS default for empty and generic preferences and keeps custom choices first", () => {
+    const root = document.documentElement;
+    const style = root.getAttribute("style");
+    const apply = (sans: string) =>
+      applyAppearanceFontVariables(root, {
+        sans,
+        code: "",
+        composer: "",
+        sizeInterface: 16,
+        sizePrompt: 14,
+        sizeCode: 13,
+        smoothing: false,
+        separate: false,
+      });
+    const firstFamily = () => getComputedStyle(document.body).fontFamily.split(",")[0]?.trim();
+    try {
+      apply("serif");
+      expect(firstFamily()).toBe("serif");
+      expect(root.style.getPropertyValue("--font-sans")).toBe(`serif, ${DEFAULT_SANS_FONT_STACK}`);
+      for (const sans of ["", "system-ui"]) {
+        apply(sans);
+        expect(firstFamily()).toBe("system-ui");
+        expect(root.style.getPropertyValue("--font-sans")).toBe("");
+      }
+    } finally {
+      if (style === null) root.removeAttribute("style");
+      else root.setAttribute("style", style);
+    }
+  });
+});
 
 describe("applyAppearanceFontVariables", () => {
   it("sizes the composer from the interface size until fonts are set separately", () => {

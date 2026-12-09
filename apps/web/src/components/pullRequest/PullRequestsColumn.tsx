@@ -177,6 +177,8 @@ export function PullRequestsColumn({
     <div
       {...contentArea}
       inert={maximizedAway}
+      data-workspace-primary-pane=""
+      data-workspace-primary-pane-hidden={maximizedAway ? "true" : undefined}
       className={cn(
         "@container/pr-list flex min-h-0 min-w-0 flex-col overflow-x-hidden bg-background",
         maximizedAway ? "w-0 flex-none" : "flex-1",

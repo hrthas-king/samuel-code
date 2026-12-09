@@ -66,6 +66,49 @@ function contrastRatio(first: string, second: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+describe("standard themes", () => {
+  it.each([
+    ["light", "#eef1f5", "#ffffff", "#f8fafc"],
+    ["dark", "#0b0d12", "#13161e", "#181c26"],
+  ] as const)(
+    "layers the %s canvas over the chrome with readable controls",
+    (mode, chrome, canvas, raised) => {
+      const colors = getStandardThemeColors(mode);
+      expect(asHex(colors.chrome)).toBe(chrome);
+      expect(asHex(colors.sidebar)).toBe(chrome);
+      expect(asHex(colors.canvas)).toBe(canvas);
+      expect(asHex(colors.toolbar)).toBe(canvas);
+      expect(asHex(colors.terminalBackground)).toBe(canvas);
+      expect(asHex(colors.surfaceRaised)).toBe(raised);
+      for (const surface of [
+        colors.canvas,
+        colors.surface,
+        colors.surfaceRaised,
+        colors.surfaceOverlay,
+      ]) {
+        expect(contrastRatio(colors.text, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colors.textMuted, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colors.focus, surface)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(colors.input, surface)).toBeGreaterThanOrEqual(3);
+      }
+      for (const row of [
+        colors.sidebar,
+        colors.sidebarControlSurface,
+        colors.sidebarRowHover,
+        colors.sidebarRowSelected,
+        colors.sidebarRowActive,
+      ]) {
+        expect(contrastRatio(colors.sidebarForeground, row)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colors.sidebarMutedForeground, row)).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(colors.accentForeground, colors.accent)).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(colors.messageActionForeground, colors.messageAction),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});
+
 describe("layered built-in themes", () => {
   it.each([
     ["obsidian", "dark", "#09090b"],
@@ -694,8 +737,8 @@ describe("context chip colors", () => {
 
   it("reads at 5:1 on the standard surfaces as index.css paints them", () => {
     const painted = {
-      light: ["#fcfcfc", "#ffffff", "#ebebed"],
-      dark: ["#000000", "#0a0a0a", "#111111", "#141414", "#1e1e1e"],
+      light: ["#ffffff", "#f8fafc", "#edf1f6"],
+      dark: ["#13161e", "#181c26", "#1f2534"],
     } as const;
     const properties = new Map<string, string>();
     vi.stubGlobal("window", { localStorage: { getItem: () => null } });

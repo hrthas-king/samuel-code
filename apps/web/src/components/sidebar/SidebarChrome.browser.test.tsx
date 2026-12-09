@@ -1,13 +1,15 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import { useState, type CSSProperties } from "react";
-import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import { render } from "../../../test/render";
 import { resolveThreadSidebarMinimumWidth } from "../threadSidebarWidth";
 import { SidebarProvider } from "../ui/sidebar";
-import { SidebarBrandWidthProbe, SidebarChromeHeader } from "./SidebarChrome";
+import { startMainAppLocationTracking } from "./mainAppLocation";
+import { SidebarBrandWidthProbe, SidebarChromeFooter, SidebarChromeHeader } from "./SidebarChrome";
 
 function HeaderFixture({
   inset,
@@ -66,5 +68,55 @@ describe("sidebar titlebar", () => {
     await expect
       .element(screen.getByRole("button", { name: "Go forward" }))
       .not.toBeInTheDocument();
+  });
+});
+
+async function settled(router: AnyRouter, navigation: Promise<void>) {
+  await navigation;
+  await vi.waitFor(() =>
+    expect(router.state.resolvedLocation?.href).toBe(router.state.location.href),
+  );
+}
+
+describe("sidebar footer", () => {
+  it("keeps only Settings in the footer on main routes without bottom utility icons", async () => {
+    await using screen = await render(
+      <SidebarProvider>
+        <SidebarChromeFooter />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+    const router = screen.router!;
+
+    await expect.element(screen.getByRole("button", { name: "Settings" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Pull requests" }))
+      .not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Issues" })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Bots" })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Swarm" })).not.toBeInTheDocument();
+    await expect.element(screen.getByRole("button", { name: "Usage" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
+  });
+
+  it("shows Back on utility routes and returns to the tracked main-app location", async () => {
+    const mainThreadPath = "/environment-one/thread-one";
+    await using screen = await render(
+      <SidebarProvider>
+        <SidebarChromeFooter />
+      </SidebarProvider>,
+      { router: mainThreadPath },
+    );
+    const router = screen.router!;
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+
+    await settled(router, router.navigate({ href: "/pull-requests" }));
+    await expect.element(screen.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe(mainThreadPath));
   });
 });

@@ -3643,7 +3643,12 @@ export default function ChatView(props: ChatViewProps) {
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
-      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+      data-workspace-split-layout={embedded ? undefined : ""}
+      className={cn(
+        "relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background",
+        !embedded &&
+          "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_&]:overflow-visible md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_&]:bg-transparent",
+      )}
     >
       {embedded ? null : (
         <DeviceSetupDialogHost
@@ -3660,6 +3665,8 @@ export default function ChatView(props: ChatViewProps) {
         )}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
+        data-workspace-primary-pane={embedded ? undefined : ""}
+        data-workspace-primary-pane-hidden={!embedded && rightPanelMaximized ? "true" : undefined}
         style={
           {
             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
@@ -3688,7 +3695,7 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[calc(var(--workspace-controls-right)+var(--workspace-pane-right-inset,0px))] h-[var(--workspace-topbar-base-height)] w-28 [-webkit-app-region:no-drag]"
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}

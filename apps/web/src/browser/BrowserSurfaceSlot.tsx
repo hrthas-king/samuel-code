@@ -4,14 +4,48 @@ import { createPortal } from "react-dom";
 import {
   acquireBrowserSurface,
   browserSurfaceElementId,
+  type BrowserSurfaceCornerRadius,
   useBrowserSurfaceStore,
 } from "./browserSurfaceStore";
 import { observeResize } from "../lib/observeResize";
 
+const CLIP_EDGE_TOLERANCE_PX = 1.5;
+
+function parseCornerRadiusPx(raw: string): number {
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function resolveClipCornerRadius(
+  element: HTMLElement,
+  slotRect: DOMRect,
+): BrowserSurfaceCornerRadius {
+  const clipEl = element.closest<HTMLElement>("[data-browser-surface-clip]");
+  if (!clipEl || slotRect.width <= 0 || slotRect.height <= 0) return 0;
+  const clipRect = clipEl.getBoundingClientRect();
+  if (clipRect.width <= 0 || clipRect.height <= 0) return 0;
+
+  const touchesLeft = Math.abs(slotRect.left - clipRect.left) <= CLIP_EDGE_TOLERANCE_PX;
+  const touchesRight = Math.abs(slotRect.right - clipRect.right) <= CLIP_EDGE_TOLERANCE_PX;
+  const touchesTop = Math.abs(slotRect.top - clipRect.top) <= CLIP_EDGE_TOLERANCE_PX;
+  const touchesBottom = Math.abs(slotRect.bottom - clipRect.bottom) <= CLIP_EDGE_TOLERANCE_PX;
+
+  const style = getComputedStyle(clipEl);
+  const topLeft = touchesTop && touchesLeft ? parseCornerRadiusPx(style.borderTopLeftRadius) : 0;
+  const topRight = touchesTop && touchesRight ? parseCornerRadiusPx(style.borderTopRightRadius) : 0;
+  const bottomRight =
+    touchesBottom && touchesRight ? parseCornerRadiusPx(style.borderBottomRightRadius) : 0;
+  const bottomLeft =
+    touchesBottom && touchesLeft ? parseCornerRadiusPx(style.borderBottomLeftRadius) : 0;
+
+  if (topLeft === 0 && topRight === 0 && bottomRight === 0 && bottomLeft === 0) return 0;
+  return { topLeft, topRight, bottomRight, bottomLeft };
+}
+
 export function BrowserSurfaceSlot(props: {
   readonly tabId: string;
   readonly visible: boolean;
-  readonly cornerRadius?: number;
+  readonly cornerRadius?: BrowserSurfaceCornerRadius;
   readonly zIndex?: number;
   readonly layoutVersion?: string | number;
   readonly className?: string;
@@ -22,7 +56,7 @@ export function BrowserSurfaceSlot(props: {
   const {
     tabId,
     visible,
-    cornerRadius = 0,
+    cornerRadius,
     zIndex = 30,
     layoutVersion,
     className,
@@ -49,6 +83,8 @@ export function BrowserSurfaceSlot(props: {
     const update = () => {
       const rect = element.getBoundingClientRect();
       const presentation = presentationRef.current;
+      const resolvedCornerRadius =
+        presentation.cornerRadius ?? resolveClipCornerRadius(element, rect);
       const zIndex = Math.max(presentation.zIndex, minZIndex);
       const presented = lease.present(
         {
@@ -58,7 +94,7 @@ export function BrowserSurfaceSlot(props: {
           height: Math.max(1, Math.round(rect.height)),
         },
         presentation.visible && rect.width > 0 && rect.height > 0,
-        presentation.cornerRadius,
+        resolvedCornerRadius,
         zIndex,
       );
       if (presentation.visible && !presented) {
@@ -72,7 +108,7 @@ export function BrowserSurfaceSlot(props: {
             height: Math.max(1, Math.round(rect.height)),
           },
           rect.width > 0 && rect.height > 0,
-          presentation.cornerRadius,
+          resolvedCornerRadius,
           zIndex,
         );
       }
@@ -83,6 +119,8 @@ export function BrowserSurfaceSlot(props: {
     // Inline shells animate without resizing the slot, so observe the shell too.
     const panel = element.closest('[data-preview-panel-mode="inline"]');
     if (panel) observed.push(panel);
+    const clipEl = element.closest("[data-browser-surface-clip]");
+    if (clipEl && clipEl !== element && clipEl !== panel) observed.push(clipEl);
     // Sidebar width changes move the slot without changing its size or column offset.
     observed.push(...document.querySelectorAll('[data-slot="sidebar-gap"]'));
     const stopObserving = observeResize(observed, update);

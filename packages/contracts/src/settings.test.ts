@@ -129,9 +129,11 @@ describe("storage cleanup settings", () => {
   });
 });
 
-describe("ClientSettings terminal close confirmation", () => {
-  it("keeps confirmation enabled for settings without a saved preference", () => {
+describe("ClientSettings defaults", () => {
+  it("keeps terminal close confirmation enabled and enables Workspaces folders by default", () => {
     expect(decodeClientSettings({}).confirmTerminalClose).toBe(true);
+    expect(decodeClientSettings({}).boringSidebarEnabled).toBe(true);
+    expect(decodeClientSettings({ boringSidebarEnabled: false }).boringSidebarEnabled).toBe(false);
   });
 });
 

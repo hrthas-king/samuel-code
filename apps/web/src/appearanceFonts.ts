@@ -10,8 +10,9 @@ import {
   MIN_PROMPT_FONT_SIZE,
 } from "@samuel/contracts";
 
+export const SYSTEM_UI_FONT_LABEL = "System UI";
 export const DEFAULT_SANS_FONT_STACK =
-  '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
+  'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter Variable", sans-serif';
 
 // Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
 export const DEFAULT_CODE_FONT_STACK =
@@ -45,7 +46,17 @@ function quoteFontFamilyName(name: string): string {
   return `"${bare.replaceAll('"', "")}"`;
 }
 
+export function isSystemUiFontFamily(family: string): boolean {
+  return /^(system ui|system-ui)$/i.test(
+    family
+      .trim()
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .trim(),
+  );
+}
+
 function cssFontFamilies(input: string): string | null {
+  if (isSystemUiFontFamily(input)) return "system-ui";
   const families = input
     .split(",")
     .map(quoteFontFamilyName)
@@ -55,7 +66,10 @@ function cssFontFamilies(input: string): string | null {
 
 export function appearanceFontStack(custom: string, defaultStack: string): string {
   const families = cssFontFamilies(custom);
-  return families === null ? defaultStack : `${families}, ${defaultStack}`;
+  if (families === null || (families === "system-ui" && /^system-ui(?:,|$)/i.test(defaultStack))) {
+    return defaultStack;
+  }
+  return `${families}, ${defaultStack}`;
 }
 
 export interface AppearanceFontPreferences {
@@ -80,11 +94,11 @@ export function applyAppearanceFontVariables(
     ["--font-composer", preferences.separate ? preferences.composer : "", "var(--font-sans)"],
   ];
   for (const [variable, custom, fallback] of families) {
-    const list = cssFontFamilies(custom);
-    if (list === null) {
+    const stack = appearanceFontStack(custom, fallback);
+    if (stack === fallback) {
       root.style.removeProperty(variable);
     } else {
-      root.style.setProperty(variable, `${list}, ${fallback}`);
+      root.style.setProperty(variable, stack);
     }
   }
 
@@ -167,6 +181,31 @@ export function isFontFamilyAvailable(family: string): boolean {
   } catch {
     return false;
   }
+}
+
+const RECOMMENDED_SANS_FONT_FAMILIES = [
+  "Inter",
+  "SF Pro",
+  "PingFang SC",
+  "Segoe UI",
+  "Helvetica Neue",
+  "Noto Sans",
+  "Roboto",
+  "MiSans",
+  "Arial",
+  "Liberation Sans",
+] as const;
+
+export function getRecommendedSansFontFamilies(installedFamilies?: readonly string[]): string[] {
+  if (installedFamilies === undefined) {
+    return RECOMMENDED_SANS_FONT_FAMILIES.filter(isFontFamilyAvailable);
+  }
+  const installedByName = new Map(
+    installedFamilies.map((family) => [family.toLowerCase(), family]),
+  );
+  return RECOMMENDED_SANS_FONT_FAMILIES.flatMap(
+    (family) => installedByName.get(family.toLowerCase()) ?? [],
+  );
 }
 
 const MONOSPACE_PROBE_VARIANTS = ["normal 400", "normal 700", "italic 400", "italic 700"] as const;
@@ -278,6 +317,7 @@ function resolveGenericFamilyLabel(generic: string): string | null {
 
 // Synthetic Apple labels are not necessarily available as named CSS families.
 export function displayFontFamily(family: string): string {
+  if (isSystemUiFontFamily(family)) return DEFAULT_SANS_FONT_STACK;
   const label = family
     .trim()
     .replace(/^(['"])(.*)\1$/, "$2")
@@ -292,10 +332,9 @@ export function resolveDefaultFamilyLabel(stack: string): string | null {
   for (const raw of stack.split(",")) {
     const family = raw.trim().replace(/^(['"])(.*)\1$/, "$2");
     if (family.length === 0) continue;
+    if (isSystemUiFontFamily(family)) return SYSTEM_UI_FONT_LABEL;
     if (
-      /^(system-ui|sans-serif|serif|monospace|ui-monospace|-apple-system|BlinkMacSystemFont)$/i.test(
-        family,
-      )
+      /^(sans-serif|serif|monospace|ui-monospace|-apple-system|BlinkMacSystemFont)$/i.test(family)
     ) {
       const resolved = resolveGenericFamilyLabel(family);
       if (resolved !== null) return resolved;
@@ -327,10 +366,13 @@ export async function queryInstalledFontFamilies(): Promise<InstalledFontFamilie
   }
   try {
     const fonts = await query.call(window);
-    const families = [...new Set(fonts.map((font) => font.family))]
+    const familiesByName = new Map<string, string>();
+    for (const { family } of fonts) {
       // Dot-prefixed macOS UI faces often refuse to render in web content.
-      .filter((family) => !family.startsWith("."))
-      .sort((left, right) => left.localeCompare(right));
+      const name = family.toLowerCase();
+      if (!family.startsWith(".") && !familiesByName.has(name)) familiesByName.set(name, family);
+    }
+    const families = [...familiesByName.values()].sort((left, right) => left.localeCompare(right));
     // Denied access can return an empty list instead of throwing.
     if (families.length === 0) return { families: [], status: "denied" };
     installedFamiliesCache = { families, status: "granted" };

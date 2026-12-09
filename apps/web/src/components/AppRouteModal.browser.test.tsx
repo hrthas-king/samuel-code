@@ -2,13 +2,13 @@ import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { redirect, useLocation } from "@tanstack/react-router";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp, page, userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import { act, render } from "../../test/render";
 import { useCommitOnBlur } from "../hooks/useCommitOnBlur";
-import { AppRouteModal } from "./AppRouteModal";
+import { AppRouteModal, AppRouteModalBackButton } from "./AppRouteModal";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "./ui/menu";
 
 vi.mock("./chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
@@ -18,7 +18,7 @@ function CommitOnBlurField({ onCommit }: { onCommit: (next: string) => void }) {
 }
 
 describe("AppRouteModal", () => {
-  it("commits a focused field when Esc closes it", async () => {
+  it("keeps a composing field focused until plain Esc closes the dialog", async () => {
     const onCommit = vi.fn();
     await using _screen = await render(
       <AppRouteModal label="Settings">
@@ -27,9 +27,30 @@ describe("AppRouteModal", () => {
       { router: "/settings/general" },
     );
 
-    await page.getByRole("textbox", { name: "Instructions" }).fill("Keep titles short");
-    await userEvent.keyboard("{Escape}");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    const field = page.getByRole("textbox", { name: "Instructions" });
+    await expect.element(settings).toHaveFocus();
+    await field.fill("Keep titles short");
 
+    for (const composition of [
+      { isComposing: true, keyCode: 27 },
+      { isComposing: false, keyCode: 229 },
+    ]) {
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+        ...composition,
+      });
+      await act(() => field.element().dispatchEvent(event));
+      expect(event.defaultPrevented, JSON.stringify(composition)).toBe(false);
+      await expect.element(settings).toHaveAttribute("data-open");
+      await expect.element(field).toHaveFocus();
+      expect(onCommit).not.toHaveBeenCalled();
+    }
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(settings).not.toBeInTheDocument();
     expect(onCommit).toHaveBeenCalledWith("Keep titles short");
   });
 
@@ -173,10 +194,8 @@ describe("AppRouteModal", () => {
     await expect.element(usage).not.toBeInTheDocument();
   });
 
-  // regression: #45028. A press that starts on the backdrop and is released inside the window
-  // gets its click dispatched on the viewport, their nearest common ancestor.
-  it("stays open when a press on the backdrop is released inside the window", async () => {
-    await page.viewport(1280, 800);
+  it("covers the viewport with a backdrop-free canvas", async () => {
+    await page.viewport(1440, 1080);
     await using _screen = await render(
       <AppRouteModal label="Settings">
         <CommitOnBlurField onCommit={() => undefined} />
@@ -185,26 +204,51 @@ describe("AppRouteModal", () => {
     );
     const settings = page.getByRole("dialog", { name: "Settings" });
     await expect.element(settings).toHaveFocus();
-    const field = page
-      .getByRole("textbox", { name: "Instructions" })
-      .element()
-      .getBoundingClientRect();
     const popup = settings.element().getBoundingClientRect();
-    const frame = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
-    const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
-      cdp().send("Input.dispatchMouseEvent", {
-        type,
-        x: frame.left + x,
-        y: frame.top + y,
-        button: "left",
-        buttons: type === "mouseReleased" ? 0 : 1,
-        clickCount: 1,
-      });
-
-    await mouse("mousePressed", popup.left / 2, popup.top + popup.height / 2);
-    await mouse("mouseMoved", field.left + 4, field.top + field.height / 2);
-    await mouse("mouseReleased", field.left + 4, field.top + field.height / 2);
+    expect([popup.left, popup.top, popup.right, popup.bottom]).toEqual([
+      0,
+      0,
+      window.innerWidth,
+      window.innerHeight,
+    ]);
+    expect(document.querySelector('[data-slot="dialog-backdrop"]')).toBeNull();
+    expect(getComputedStyle(settings.element()).transitionProperty).toBe("opacity");
+    await userEvent.click(settings, { position: { x: 2, y: 2 } });
 
     await expect.element(settings).toHaveAttribute("data-open");
+  });
+
+  it("keeps actions below the window controls overlay when its height changes", async () => {
+    const overlay = Object.assign(new EventTarget(), {
+      visible: true,
+      getTitlebarAreaRect: () => new DOMRect(0, 4, 650, 40),
+    });
+    const original = Object.getOwnPropertyDescriptor(navigator, "windowControlsOverlay");
+    Object.defineProperty(navigator, "windowControlsOverlay", {
+      configurable: true,
+      value: overlay,
+    });
+    using _overlay = {
+      [Symbol.dispose]: () => {
+        if (original) Object.defineProperty(navigator, "windowControlsOverlay", original);
+        else Reflect.deleteProperty(navigator, "windowControlsOverlay");
+      },
+    };
+    await using _screen = await render(
+      <AppRouteModal label="Settings">
+        <div className="flex">
+          <AppRouteModalBackButton />
+        </div>
+      </AppRouteModal>,
+      { router: "/settings/general" },
+    );
+
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await expect.element(back).toBeVisible();
+    expect(back.element().getBoundingClientRect().top).toBe(44);
+
+    overlay.getTitlebarAreaRect = () => new DOMRect(0, 4, 630, 52);
+    await act(() => overlay.dispatchEvent(new Event("geometrychange")));
+    expect(back.element().getBoundingClientRect().top).toBe(56);
   });
 });

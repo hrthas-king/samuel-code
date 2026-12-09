@@ -57,3 +57,42 @@ it("keeps overlays in place for an inline slot", async () => {
     false,
   );
 });
+
+it("inherits touching bottom rounded corners from [data-browser-surface-clip] when cornerRadius is omitted", async () => {
+  await using _screen = await render(
+    <div
+      data-browser-surface-clip=""
+      className="flex h-60 w-80 flex-col overflow-clip rounded-(--pane-inner-radius)"
+    >
+      <div className="h-10 shrink-0" />
+      <div className="relative min-h-0 flex-1">
+        <BrowserSurfaceSlot tabId="clipped-inline-tab" visible className="absolute inset-0" />
+      </div>
+    </div>,
+  );
+  expect(useBrowserSurfaceStore.getState().byTabId["clipped-inline-tab"]?.cornerRadius).toEqual({
+    topLeft: 0,
+    topRight: 0,
+    bottomRight: 15,
+    bottomLeft: 15,
+  });
+});
+
+it("resolves 0 cornerRadius when not touching clip edges and preserves explicit numeric cornerRadius", async () => {
+  await using _screen = await render(
+    <div
+      data-browser-surface-clip=""
+      className="h-60 w-80 overflow-clip rounded-(--pane-inner-radius) p-3"
+    >
+      <BrowserSurfaceSlot tabId="padded-inline-tab" visible className="h-full w-full" />
+      <BrowserSurfaceSlot
+        tabId="explicit-radius-tab"
+        visible
+        cornerRadius={14}
+        className="h-10 w-10"
+      />
+    </div>,
+  );
+  expect(useBrowserSurfaceStore.getState().byTabId["padded-inline-tab"]?.cornerRadius).toBe(0);
+  expect(useBrowserSurfaceStore.getState().byTabId["explicit-radius-tab"]?.cornerRadius).toBe(14);
+});

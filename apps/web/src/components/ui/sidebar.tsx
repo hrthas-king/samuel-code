@@ -251,7 +251,7 @@ function SidebarProvider({
       <SidebarMobileContext value={mobileContextValue}>
         <div
           className={cn(
-            "group/sidebar-wrapper flex min-h-svh w-full",
+            "group/sidebar-wrapper flex min-h-svh w-full bg-sidebar",
             SIDEBAR_TITLEBAR_CONTROL_SIZE,
             className,
           )}
@@ -416,7 +416,7 @@ function Sidebar({
             "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:[transition-duration:var(--panel-animation-duration)] [[data-panel-animations=true]_&]:ease-out",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[side=right]:rotate-180",
-            variant === "floating" || variant === "inset"
+            variant === "floating"
               ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
               : "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
           )}
@@ -429,9 +429,11 @@ function Sidebar({
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
               : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
-            variant === "floating" || variant === "inset"
+            variant === "floating"
               ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-              : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+              : variant === "inset"
+                ? "group-data-[collapsible=icon]:w-(--sidebar-width-icon)"
+                : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
             className,
           )}
           data-slot="sidebar-container"
@@ -837,7 +839,7 @@ function SidebarRailHandle({
         canResize
           ? "cursor-col-resize"
           : "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize [[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-        "group-data-[collapsible=offcanvas]:translate-x-0 hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:after:left-full",
+        "group-data-[collapsible=offcanvas]:translate-x-0 hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[variant=inset]:hover:group-data-[collapsible=offcanvas]:bg-transparent group-data-[collapsible=offcanvas]:after:left-full group-data-[variant=inset]:after:inset-y-(--pane-inset)",
         "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
         "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
         className,
@@ -900,7 +902,17 @@ function SidebarInset({ className, ...props }: React.ComponentProps<"main">) {
     <main
       className={cn(
         "relative flex min-w-0 w-full flex-1 flex-col bg-background surface-grain",
-        "md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2 md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm/5",
+        "md:peer-data-[variant=inset]:mt-(--pane-top-inset) md:peer-data-[variant=inset]:mb-(--pane-inset) md:peer-data-[variant=inset]:me-(--pane-inset) md:peer-data-[variant=inset]:ms-0",
+        "md:peer-data-[variant=inset]:h-auto md:peer-data-[variant=inset]:min-h-0 md:peer-data-[variant=inset]:self-stretch",
+        "md:peer-data-[variant=inset]:overflow-hidden md:peer-data-[variant=inset]:rounded-(--pane-radius) md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-border/75 md:peer-data-[variant=inset]:shadow-(--shadow-pane)",
+        "md:peer-data-[variant=inset]:[--workspace-pane-top-inset:var(--pane-top-inset)] md:peer-data-[variant=inset]:[--workspace-pane-right-inset:var(--pane-inset)]",
+        "md:peer-data-[variant=inset]:[--workspace-topbar-height:calc(var(--workspace-topbar-base-height)-2*var(--workspace-pane-top-inset)-2px)]",
+        "md:peer-data-[variant=inset]:has-[[data-workspace-split-layout]]:overflow-visible md:peer-data-[variant=inset]:has-[[data-workspace-split-layout]]:rounded-none md:peer-data-[variant=inset]:has-[[data-workspace-split-layout]]:border-0 md:peer-data-[variant=inset]:has-[[data-workspace-split-layout]]:bg-transparent md:peer-data-[variant=inset]:has-[[data-workspace-split-layout]]:bg-none md:peer-data-[variant=inset]:has-[[data-workspace-split-layout]]:shadow-none",
+        "md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:overflow-hidden md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:rounded-(--pane-radius) md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:border md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:border-border/75 md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:bg-background md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:surface-grain md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane]:not([data-workspace-primary-pane-hidden=true])]:shadow-(--shadow-pane)",
+        "md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane-hidden=true]]:rounded-none md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane-hidden=true]]:border-0 md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane-hidden=true]]:bg-transparent md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane-hidden=true]]:bg-none md:peer-data-[variant=inset]:[&_[data-workspace-primary-pane-hidden=true]]:shadow-none",
+        "md:[[data-slot=sidebar-wrapper]:not([data-sidebar-drag-state=expanded])_[data-slot=sidebar][data-variant=inset][data-collapsible=offcanvas]~&]:ms-(--pane-inset)",
+        "md:[[data-sidebar-drag-state=collapsed]_[data-slot=sidebar][data-variant=inset][data-collapsible-mode=offcanvas]~&]:ms-(--pane-inset)",
+        "md:peer-data-[variant=inset]:[[data-panel-animations=true]_&]:transition-[margin] md:peer-data-[variant=inset]:[[data-panel-animations=true]_&]:duration-(--panel-animation-duration) md:peer-data-[variant=inset]:[[data-panel-animations=true]_&]:ease-out md:peer-data-[variant=inset]:[[data-sidebar-drag-state]_&]:transition-none! md:peer-data-[variant=inset]:[[data-sidebar-drag-state]_&]:duration-0!",
         className,
       )}
       data-slot="sidebar-inset"
@@ -1020,7 +1032,7 @@ const sidebarMenuButtonVariants = cva(
         sm: "h-7 rounded-[var(--control-radius)] px-[var(--sidebar-row-content-inset)] py-2 text-xs",
       },
       variant: {
-        default: "font-medium text-sidebar-muted-foreground/80",
+        default: "font-medium text-sidebar-muted-foreground",
         outline: "bg-sidebar-control-surface ring-1 ring-sidebar-border",
       },
     },

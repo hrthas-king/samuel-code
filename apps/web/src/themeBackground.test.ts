@@ -41,6 +41,7 @@ vi.mock(
 import { applyThemeBackground, startThemeBackground } from "./themeBackground";
 import {
   applyThemeColorPreview,
+  applyThemePalette,
   CUSTOM_THEMES_STORAGE_KEY,
   getThemeDefinition,
   invalidateCustomThemes,
@@ -158,6 +159,22 @@ describe("theme backgrounds", () => {
     applyThemeColorPreview(plain!.colors, plain!.appearance, plain!.syntax);
     await vi.advanceTimersByTimeAsync(0);
     expect(t.properties.has(BACKGROUND)).toBe(false);
+  });
+
+  it("clears the published wallpaper when switching to a standard appearance", async () => {
+    using t = setup();
+    t.fetchBackground.mockImplementation(loaded);
+    applyThemeBackground("nightfall");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.properties.get(BACKGROUND)).toMatch(/^url\("blob:/);
+
+    applyThemePalette("dark", "dark");
+    expect(document.documentElement.dataset.themeId).toBeUndefined();
+    expect(t.properties.has(BACKGROUND)).toBe(false);
+
+    t.browser.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.fetchBackground).toHaveBeenCalledTimes(1);
   });
 
   it.each(["theme change", "disposal"])("stops retrying after %s", async (reason) => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
+  ALL_PROJECTS_VALUE,
   selectEnvironmentAxis,
   selectProjectAxis,
   settingsScopeCheckoutChoices,
@@ -25,6 +26,7 @@ describe("settings scope axes", () => {
       machine: "second",
     });
     expect(selectProjectAxis(checkout, "app")).toEqual({ project: "app", machine: "first" });
+    expect(selectProjectAxis(checkout, ALL_PROJECTS_VALUE)).toEqual({ machine: "first" });
   });
 
   it("offers checkouts only where an environment cannot tell them apart", () => {

@@ -955,7 +955,8 @@ export function GeneralSettingsPanel() {
           description={
             <T>
               Fold working and monitoring threads into a Working section. They return to the top of
-              the inbox when they need you. The boring sidebar in Labs has no Working section.
+              the inbox when they need you. Applies in flat-inbox mode when Group threads by
+              workspace in Threads is off.
             </T>
           }
           resetAction={
@@ -1887,6 +1888,57 @@ function ScopedCompactIdleThreadsRow() {
   );
 }
 
+function WorkspaceSidebarRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...setting("boring-sidebar")}
+      devicePreference
+      description={gt`Group active threads into collapsible project folders under Workspaces. Turn off for a flat inbox with the Working section and drag-reordering. Pinned, Snoozed, and Settled stay outside folders.`}
+      control={
+        <Switch
+          checked={settings.boringSidebarEnabled}
+          onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
+          aria-label={gt`Group threads by workspace`}
+        />
+      }
+    >
+      {settings.boringSidebarEnabled ? (
+        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+          <WorkspaceSidebarMultilineRow />
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+function WorkspaceSidebarMultilineRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...setting("boring-sidebar-multiline")}
+      devicePreference
+      className="px-0 py-2 sm:px-0"
+      description={gt`Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.`}
+      control={
+        <Switch
+          checked={settings.boringSidebarMultilineRows}
+          onCheckedChange={(checked) =>
+            updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
+          }
+          aria-label={gt`Two-line folder rows`}
+        />
+      }
+    />
+  );
+}
+
 export function ThreadsSettingsPanel() {
   const setting = useSearchableSetting();
   const messages = useMessages();
@@ -1953,6 +2005,10 @@ export function ThreadsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="sidebar" title={gt`Sidebar`}>
+        <WorkspaceSidebarRow />
+      </SettingsSection>
+
       <SettingsSection id="new-projects" title={gt`New projects`}>
         <SettingsRow
           serverScoped

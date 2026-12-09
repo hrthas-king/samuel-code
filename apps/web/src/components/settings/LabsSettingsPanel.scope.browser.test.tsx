@@ -110,7 +110,7 @@ const [group] = buildSidebarProjectSnapshots({
   resolveEnvironmentLabel: () => "Desk",
 });
 
-it("shows Boring sidebar device preferences read-only while a project is selected", async () => {
+it("omits workspace sidebar settings (moved to Threads) and keeps Labs server-scoped switches read-only under a project", async () => {
   await ensureClientSettingsHydrated();
   await persistClientSettingsPatch(
     { boringSidebarEnabled: true, boringSidebarMultilineRows: false },
@@ -123,7 +123,14 @@ it("shows Boring sidebar device preferences read-only while a project is selecte
     { router: "/settings/labs" },
   );
 
-  for (const name of ["Boring sidebar (group by project)", "Two-line folder rows"]) {
+  for (const name of [
+    "Boring sidebar (group by project)",
+    "Group threads by workspace",
+    "Two-line folder rows",
+  ]) {
+    await expect.element(screen.getByRole("switch", { name })).not.toBeInTheDocument();
+  }
+  for (const name of ["Linked environments", "Workflows"]) {
     expect(screen.getByRole("switch", { name }).element().closest("[inert]")).not.toBeNull();
   }
 });

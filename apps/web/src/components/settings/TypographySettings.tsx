@@ -19,9 +19,9 @@ import { isMacPlatform } from "../../lib/utils";
 import { Input } from "../ui/input";
 import {
   DEFAULT_CODE_FONT_STACK,
-  DEFAULT_SANS_FONT_STACK,
   isFontFamilyAvailable,
   isMonospaceFamily,
+  isSystemUiFontFamily,
   resolveDefaultFamilyLabel,
   resolveTerminalFontPreference,
   resolveTerminalFontSizePreference,
@@ -44,28 +44,19 @@ import {
   useSearchableSetting,
 } from "./settingsSearch";
 
-let fontDefaultFamilies: { readonly sans: string | null; readonly code: string | null } | undefined;
+let defaultCodeFamily: string | null | undefined;
 
-function resolveFontDefaultFamilies() {
-  if (fontDefaultFamilies !== undefined) return fontDefaultFamilies;
-  const families = {
-    sans: resolveDefaultFamilyLabel(DEFAULT_SANS_FONT_STACK) ?? null,
-    code: resolveDefaultFamilyLabel(DEFAULT_CODE_FONT_STACK) ?? null,
-  };
-  if (document.fonts.status === "loaded") fontDefaultFamilies = families;
-  return families;
+function resolveCodeDefaultFamily() {
+  if (defaultCodeFamily !== undefined) return defaultCodeFamily;
+  const family = resolveDefaultFamilyLabel(DEFAULT_CODE_FONT_STACK);
+  if (document.fonts.status === "loaded") defaultCodeFamily = family;
+  return family;
 }
 
-function useFontDefaultFamilies() {
+function useCodeDefaultFamily() {
   const gt = useGT();
-  const settings = useScopedSettings();
-  const [defaults] = useState(resolveFontDefaultFamilies);
-  const sans = defaults.sans ?? gt`System default`;
-  return {
-    sans,
-    code: defaults.code ?? gt`System monospace`,
-    interfaceFamily: settings.fontFamilySans.trim() || sans,
-  };
+  const [family] = useState(resolveCodeDefaultFamily);
+  return family ?? gt`System monospace`;
 }
 
 function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
@@ -73,13 +64,12 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const defaults = useFontDefaultFamilies();
   return (
     <FontFamilySettingsRow
       {...searchableSetting("interface-font")}
       resetLabel={gt`Reset interface font to default`}
       description={gt`Everything outside code blocks and the terminal.`}
-      defaultFamily={defaults.sans}
+      defaultFamily={gt`System UI`}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilySans}
       value={settings.fontFamilySans}
       onValueChange={(fontFamilySans) => updateSettings({ fontFamilySans })}
@@ -89,6 +79,7 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
           fontSizeInterface: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
         })
       }
+      interfaceFont
       size={{
         label: gt`Interface font size`,
         min: MIN_INTERFACE_FONT_SIZE,
@@ -107,13 +98,15 @@ function PromptFontRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const defaults = useFontDefaultFamilies();
+  const interfaceFamily = settings.fontFamilySans.trim();
+  const defaultFamily =
+    !interfaceFamily || isSystemUiFontFamily(interfaceFamily) ? gt`System UI` : interfaceFamily;
   return (
     <FontFamilySettingsRow
       {...searchableSetting("prompt-font")}
       resetLabel={gt`Reset prompt font to default`}
       description={gt`Only the box you write prompts in. Mono works well here.`}
-      defaultFamily={defaults.interfaceFamily}
+      defaultFamily={defaultFamily}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer}
       value={settings.fontFamilyComposer}
       onValueChange={(fontFamilyComposer) => updateSettings({ fontFamilyComposer })}
@@ -151,14 +144,14 @@ function CodeFontRow({
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const defaults = useFontDefaultFamilies();
+  const defaultFamily = useCodeDefaultFamily();
   return (
     <FontFamilySettingsRow
       {...searchableSetting("code-font")}
       {...(title !== undefined ? { title } : {})}
       resetLabel={resetLabel ?? gt`Reset code font to default`}
       description={description ?? gt`Code blocks, diffs, and file previews.`}
-      defaultFamily={defaults.code}
+      defaultFamily={defaultFamily}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyCode}
       value={settings.fontFamilyCode}
       onValueChange={(fontFamilyCode) => updateSettings({ fontFamilyCode })}
@@ -187,13 +180,13 @@ function TerminalFontRow() {
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const defaults = useFontDefaultFamilies();
+  const defaultFamily = useCodeDefaultFamily();
   return (
     <FontFamilySettingsRow
       {...searchableSetting("terminal-font")}
       resetLabel={gt`Reset terminal font to default`}
       description={gt`Terminal output, independent from code blocks and diffs.`}
-      defaultFamily={defaults.code}
+      defaultFamily={defaultFamily}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyTerminal}
       value={settings.fontFamilyTerminal}
       onValueChange={(fontFamilyTerminal) => updateSettings({ fontFamilyTerminal })}
@@ -395,6 +388,7 @@ function FontFamilySettingsRow({
   value,
   onValueChange,
   onReset,
+  interfaceFont = false,
   requireMonospace = false,
   size,
 }: {
@@ -408,6 +402,7 @@ function FontFamilySettingsRow({
   value: string;
   onValueChange: (value: string) => void;
   onReset: () => void;
+  interfaceFont?: boolean;
   requireMonospace?: boolean;
   size: {
     label: string;
@@ -475,11 +470,12 @@ function FontFamilySettingsRow({
   const fontEnumeration = useFontEnumeration();
   const [inputFocused, setInputFocused] = useState(false);
   const familyControl =
-    fontEnumeration.status === "granted" ? (
+    interfaceFont || fontEnumeration.status === "granted" ? (
       <FontFamilyPicker
         ariaLabel={gt`${{ title }} family`}
         defaultFamily={defaultFamily}
         selectedFamily={trimmed}
+        interfaceFont={interfaceFont}
         requireMonospace={requireMonospace}
         initialOpen={inputFocused}
         onSelect={onValueChange}

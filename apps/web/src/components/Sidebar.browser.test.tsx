@@ -31,7 +31,7 @@ import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@samuel/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -56,7 +56,11 @@ import {
   useEnvironmentIdentities,
   usePrimaryEnvironmentId,
 } from "../state/environments";
-import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -306,6 +310,7 @@ describe("sidebar project labels for older records", () => {
       stack.defer(() => __setClientSettingsForTests(previousSettings));
       __setClientSettingsForTests({
         ...DEFAULT_CLIENT_SETTINGS,
+        boringSidebarEnabled: false,
         sidebarProjectGroupingMode: mode,
       });
       const older = { ...project("older"), title: "Desktop", workspaceRoot: "/projects/Desktop" };
@@ -387,6 +392,7 @@ describe("sidebar render isolation", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
+    await userEvent.click(screen.getByRole("button", { name: "Show all", exact: true }));
     await expect.element(screen.getByText("Thread 4").first()).toBeInTheDocument();
     const rowRenders = () => vi.mocked(SortableThreadRow).mock.calls.length;
 
@@ -425,7 +431,11 @@ describe("sidebar render isolation", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: false,
+      sidebarWorkingShelfEnabled: false,
+    });
 
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
@@ -636,7 +646,11 @@ describe("sidebar settle and advance", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: false,
+      sidebarWorkingShelfEnabled: false,
+    });
 
     const local = project("local-work");
     const linked = { ...project("linked-work"), environmentId: EnvironmentId.make("linked") };
@@ -941,12 +955,14 @@ describe("sidebar settled pagination", () => {
         [
           activeProject.environmentId,
           {
+            environment: { capabilities: {} },
             scratchWorkspaceRoot: null,
             shellThreadFamilies: false,
           } as unknown as EnvironmentServerConfig,
         ],
       ]),
     );
+    stack.defer(() => vi.mocked(useServerConfigs).mockReset());
     await using screen = await render(
       <SidebarProvider
         {...workspaceAreaProps("sidebar", 0, "Threads")}
@@ -1232,7 +1248,11 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => style.remove());
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarRowLayout: layout });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: false,
+      sidebarRowLayout: layout,
+    });
     const shortProject = project("web");
     const longName = "a-project-name-long-enough-to-crowd-any-line-it-is-placed-on";
     const remoteId = EnvironmentId.make("remote");
@@ -1395,5 +1415,419 @@ describe("sidebar thread card layout", () => {
       await userEvent.hover(card);
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
     }
+  });
+});
+
+describe("sidebar workspaces tree and top nav", () => {
+  it("defaults to Workspaces folders including empty non-archived projects and renders top nav below Search", async () => {
+    await using _viewport = await useDesktopViewport();
+    const activeProject = project("active-workspace");
+    const emptyProject = project("empty-workspace");
+    const archivedProject: Project = {
+      ...project("archived-workspace"),
+      archivedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const activeThread = threadShell(activeProject.id, 0);
+    const startThread = vi.fn().mockResolvedValue(null);
+
+    vi.mocked(useProjects).mockReturnValue([activeProject, emptyProject, archivedProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([activeThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: startThread,
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(openCommandPalette).mockClear();
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    const searchInput = screen.getByRole("combobox", { name: "Search threads" });
+    const topNav = screen.getByRole("navigation", { name: "Workspace navigation" });
+    const workspacesHeader = screen.getByTestId("sidebar-workspaces-header");
+
+    await expect.element(searchInput).toBeVisible();
+    await expect.element(topNav).toBeVisible();
+    await expect.element(workspacesHeader).toHaveTextContent("Workspaces");
+
+    // Top nav sits below Search and above Workspaces folders.
+    expect(
+      Boolean(
+        searchInput.element().compareDocumentPosition(topNav.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+    expect(
+      Boolean(
+        topNav.element().compareDocumentPosition(workspacesHeader.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+
+    // Agents dropdown and Usage live in the top nav.
+    await expect.element(screen.getByRole("button", { name: "Agents" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Usage" })).toBeVisible();
+
+    // Active and 0-thread non-archived projects both show up; archived 0-thread project is omitted.
+    await expect
+      .element(screen.getByRole("button", { name: "active-workspace" }))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "empty-workspace" }))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "archived-workspace" }))
+      .not.toBeInTheDocument();
+
+    // Header + button opens Add project palette directly.
+    await userEvent.click(screen.getByRole("button", { name: "Add project" }));
+    expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+
+    // Folder actions menu exposes quick project actions without collapsing the folder.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Project actions for empty-workspace" }),
+    );
+    await expect.element(page.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Project settings" })).toBeVisible();
+    await userEvent.click(page.getByRole("menuitem", { name: "New thread" }));
+    expect(startThread).toHaveBeenCalledExactlyOnceWith(
+      scopeProjectRef(emptyProject.environmentId, emptyProject.id),
+    );
+  });
+
+  it("omits the Workspaces section header and renders the flat list when boringSidebarEnabled is false", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: false,
+    });
+
+    const alpha = project("alpha");
+    const betaEmpty = project("beta-empty");
+    const alphaThread = threadShell(alpha.id, 0);
+
+    vi.mocked(useProjects).mockReturnValue([alpha, betaEmpty]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([alphaThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(alpha.environmentId, alpha.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    await expect.element(screen.getByTestId("sidebar-workspaces-header")).not.toBeInTheDocument();
+    await expect.element(screen.getByText(alphaThread.title).first()).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "beta-empty" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("previews 5 threads per workspace folder and expands with Show all / Show less", async () => {
+    await using _viewport = await useDesktopViewport();
+    const activeProject = project("preview-workspace");
+    const threads = Array.from({ length: 7 }, (_, index) => threadShell(activeProject.id, index));
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    for (let index = 0; index < 5; index++) {
+      await expect.element(screen.getByText(`Thread ${index}`).first()).toBeInTheDocument();
+    }
+    await expect.element(screen.getByText("Thread 5")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 6")).not.toBeInTheDocument();
+
+    const showAllButton = screen.getByRole("button", { name: "Show all", exact: true });
+    await expect.element(showAllButton).toBeVisible();
+    await userEvent.click(showAllButton);
+
+    await expect.element(screen.getByText("Thread 5").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Thread 6").first()).toBeInTheDocument();
+    const showLessButton = screen.getByRole("button", { name: "Show less", exact: true });
+    await expect.element(showLessButton).toBeVisible();
+
+    await userEvent.click(showLessButton);
+    await expect.element(screen.getByText("Thread 5")).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Show all", exact: true }))
+      .toBeVisible();
+  });
+
+  it("keeps the Workspaces header and single Add project button visible when there are 0 projects", async () => {
+    await using _viewport = await useDesktopViewport();
+    vi.mocked(useProjects).mockReturnValue([]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: null,
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(openCommandPalette).mockClear();
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    await expect
+      .element(screen.getByTestId("sidebar-workspaces-header"))
+      .toHaveTextContent("Workspaces");
+    await expect.element(screen.getByText("No projects yet")).toBeVisible();
+    const addButtons = screen.getByRole("button", { name: "Add project" }).elements();
+    expect(addButtons).toHaveLength(1);
+    await userEvent.click(addButtons[0]!);
+    expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+  });
+
+  it("scrolls SidebarTopNav inside SidebarContent so Workspaces stays usable at short viewport heights", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    await page.viewport(1280, 320);
+    stack.defer(() => page.viewport(viewport.width, viewport.height));
+
+    const projectsList = Array.from({ length: 6 }, (_, index) => project(`short-vp-${index}`));
+    const threads = [threadShell(projectsList[0]!.id, 0)];
+    vi.mocked(useProjects).mockReturnValue(projectsList);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(projectsList[0]!.environmentId, projectsList[0]!.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider style={{ height: 320, minHeight: 320 }}>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    const scrollViewport = screen.container.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+    const topNav = screen.getByRole("navigation", { name: "Workspace navigation" }).element();
+    expect(scrollViewport.contains(topNav)).toBe(true);
+    expect(scrollViewport.clientHeight).toBeGreaterThan(0);
+    expect(scrollViewport.scrollHeight).toBeGreaterThan(scrollViewport.clientHeight);
+    scrollViewport.scrollTop = scrollViewport.scrollHeight;
+    expect(scrollViewport.scrollTop).toBeGreaterThan(0);
+  });
+
+  it("avoids overlapping 44px coarse touch targets and keeps passive Pin indicator visible on folder headers", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const session = cdp();
+    await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    stack.defer(async () => {
+      await session.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await session.send("Emulation.clearDeviceMetricsOverride");
+    });
+
+    const pinnedProject: Project = {
+      ...project("pinned-coarse"),
+      pinnedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const activeThread = threadShell(pinnedProject.id, 0);
+
+    vi.mocked(useProjects).mockReturnValue([pinnedProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([activeThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(pinnedProject.environmentId, pinnedProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useEnvironmentsWithScope).mockReturnValue(new Set([pinnedProject.environmentId]));
+    stack.defer(() => vi.mocked(useEnvironmentsWithScope).mockReset());
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          pinnedProject.environmentId,
+          {
+            environment: { capabilities: { projectOrganization: true } },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => vi.mocked(useServerConfigs).mockReset());
+
+    await using screen = await render(
+      <SidebarProvider defaultOpen>
+        <div className="flex w-72 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    expect(window.matchMedia("(pointer: coarse)").matches).toBe(true);
+    const folderRow = screen.getByTestId("sidebar-project-folder").element();
+    const newThreadButton = screen
+      .getByRole("button", { name: "New thread in pinned-coarse" })
+      .element();
+    const actionsButton = screen
+      .getByRole("button", { name: "Project actions for pinned-coarse" })
+      .element();
+    const pinActionButton = folderRow.querySelector<HTMLElement>(
+      'button[aria-label="Unpin pinned-coarse"]',
+    )!;
+    const passivePinIcon = folderRow.querySelector<SVGElement>("button > svg.lucide-pin")!;
+    const titleSpan = folderRow.querySelector<HTMLElement>("button > span.truncate")!;
+
+    expect(pinActionButton).not.toBeNull();
+    expect(getComputedStyle(pinActionButton).display).toBe("none");
+    expect(passivePinIcon).not.toBeNull();
+    expect(getComputedStyle(passivePinIcon).display).not.toBe("none");
+    expect(passivePinIcon.getBoundingClientRect().width).toBeGreaterThan(0);
+    const newThreadRect = newThreadButton.getBoundingClientRect();
+    const actionsRect = actionsButton.getBoundingClientRect();
+    const titleRect = titleSpan.getBoundingClientRect();
+    const newThreadCenterX = newThreadRect.left + newThreadRect.width / 2;
+    const actionsCenterX = actionsRect.left + actionsRect.width / 2;
+    expect(actionsCenterX - newThreadCenterX).toBeGreaterThanOrEqual(44);
+    expect(titleRect.right).toBeLessThanOrEqual(newThreadRect.left);
+  });
+
+  it("renders light-theme nav labels and Workspaces heading without /80 alpha dilution", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    document.documentElement.classList.remove("dark");
+
+    const activeProject = project("contrast-workspace");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(activeProject.id, 0)]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+      { router: "/" },
+    );
+
+    const sidebarEl = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
+    const usageButton = screen.getByRole("button", { name: "Usage" }).element();
+    const workspacesLabel = screen
+      .getByTestId("sidebar-workspaces-header")
+      .element()
+      .querySelector("span")!;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const sampleColor = (cssColor: string) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = cssColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data;
+    };
+    const luminance = (rgba: Uint8ClampedArray) => {
+      const channels = [rgba[0]!, rgba[1]!, rgba[2]!].map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+    };
+    const contrast = (fg: string, bg: string) => {
+      const l1 = luminance(sampleColor(fg));
+      const l2 = luminance(sampleColor(bg));
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+
+    const sidebarBg = getComputedStyle(sidebarEl).backgroundColor;
+    const usageColor = getComputedStyle(usageButton).color;
+    const workspacesColor = getComputedStyle(workspacesLabel).color;
+    expect(usageColor).not.toContain("/");
+    expect(workspacesColor).not.toContain("/");
+    expect(contrast(usageColor, sidebarBg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(workspacesColor, sidebarBg)).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -190,14 +190,28 @@ function PreviewPanelShellFrame(
       className={cn(
         "relative flex h-full min-h-0 min-w-0 max-w-full flex-col self-stretch bg-background",
         isInline
-          ? maximized
-            ? // Maximizing meets the sidebar border or window edge; omit the duplicate border.
-              "flex-1"
-            : "shrink-0 border-l border-border"
+          ? cn(
+              "bg-muted/25 dark:bg-sidebar/30",
+              "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:[--right-pane-border-x:2px]",
+              maximized
+                ? // Maximizing meets the sidebar border or window edge; omit the duplicate border.
+                  "flex-1"
+                : "shrink-0 border-l border-border/75",
+              open
+                ? cn(
+                    "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:rounded-(--pane-radius) md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:border md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:border-border/75 md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:bg-background md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:surface-grain md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:shadow-(--shadow-pane)",
+                    maximized
+                      ? "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:ms-0"
+                      : "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:ms-(--pane-inset)",
+                  )
+                : "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:ms-0 md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:border-0 md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:bg-transparent md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:bg-none md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:shadow-none",
+            )
           : "w-full",
         collapsible &&
-          "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-        collapsible && open && "[[data-panel-animations=true]_&]:starting:w-0!",
+          "[[data-panel-animations=true]_&]:transition-[width,margin-inline-start] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
+        collapsible &&
+          open &&
+          "[[data-panel-animations=true]_&]:starting:w-0! [[data-panel-animations=true]_&]:starting:ms-0!",
         collapsible && !open && "pointer-events-none",
       )}
       style={
@@ -214,15 +228,24 @@ function PreviewPanelShellFrame(
           : undefined
       }
       data-preview-panel-mode={props.mode}
+      data-preview-panel-open={open ? "true" : "false"}
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
-      {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}
+      {isInline && !maximized ? (
+        <RightPanelResizeHandle
+          handlers={handlers}
+          className="md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:-left-2.5 md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:w-2.5 md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:[&>span]:inset-y-(--pane-inset) md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:[&>span]:left-1/2"
+        />
+      ) : null}
       {/* Content stays pinned to the right edge, so closing uncovers the chat
           instead of sliding the tab bar under the title bar controls. The width
           is passed through explicitly because the property does not inherit. */}
       <div
+        data-browser-surface-clip={isInline ? "" : undefined}
         className={cn(
           "h-full min-h-0 w-full",
+          isInline &&
+            "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:overflow-clip md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_[data-workspace-split-layout]_&]:rounded-(--pane-inner-radius)",
           collapsible && "overflow-clip",
           collapsible && !maximized && "flex justify-end [--resizable-width:inherit]",
         )}
@@ -234,7 +257,9 @@ function PreviewPanelShellFrame(
           )}
           style={
             collapsible && !maximized
-              ? { width: `calc(var(${RESIZABLE_WIDTH_PROPERTY}) - 1px)` }
+              ? {
+                  width: `calc(var(${RESIZABLE_WIDTH_PROPERTY}) - var(--right-pane-border-x, 1px))`,
+                }
               : undefined
           }
         >

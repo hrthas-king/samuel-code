@@ -7,6 +7,15 @@ export interface BrowserSurfaceRect {
   readonly height: number;
 }
 
+export interface BrowserSurfaceCornerRadii {
+  readonly topLeft: number;
+  readonly topRight: number;
+  readonly bottomRight: number;
+  readonly bottomLeft: number;
+}
+
+export type BrowserSurfaceCornerRadius = number | BrowserSurfaceCornerRadii;
+
 export interface BrowserSurfacePresentation {
   readonly rect: BrowserSurfaceRect | null;
   readonly visible: boolean;
@@ -14,7 +23,7 @@ export interface BrowserSurfacePresentation {
   readonly content: BrowserSurfaceContentPresentation | null;
   readonly fittedSourceContent: BrowserSurfaceContentPresentation | null;
   readonly fitSourceContent: boolean;
-  readonly cornerRadius: number;
+  readonly cornerRadius: BrowserSurfaceCornerRadius;
   readonly updatedAt: number;
   readonly owner: symbol | null;
 }
@@ -39,7 +48,7 @@ interface BrowserSurfaceStoreState {
     owner: symbol,
     rect: BrowserSurfaceRect,
     visible: boolean,
-    cornerRadius: number,
+    cornerRadius: BrowserSurfaceCornerRadius,
     zIndex: number,
   ) => void;
   readonly presentContent: (tabId: string, content: BrowserSurfaceContentPresentation) => void;
@@ -50,7 +59,7 @@ export interface BrowserSurfaceLease {
   readonly present: (
     rect: BrowserSurfaceRect,
     visible: boolean,
-    cornerRadius?: number,
+    cornerRadius?: BrowserSurfaceCornerRadius,
     zIndex?: number,
   ) => boolean;
   readonly release: () => void;
@@ -74,6 +83,27 @@ const rectEquals = (left: BrowserSurfaceRect | null, right: BrowserSurfaceRect):
   left.y === right.y &&
   left.width === right.width &&
   left.height === right.height;
+
+function normalizeCornerRadius(radius: BrowserSurfaceCornerRadius): BrowserSurfaceCornerRadii {
+  return typeof radius === "number"
+    ? { topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius }
+    : radius;
+}
+
+function cornerRadiusEquals(
+  left: BrowserSurfaceCornerRadius,
+  right: BrowserSurfaceCornerRadius,
+): boolean {
+  if (left === right) return true;
+  const leftRadii = normalizeCornerRadius(left);
+  const rightRadii = normalizeCornerRadius(right);
+  return (
+    leftRadii.topLeft === rightRadii.topLeft &&
+    leftRadii.topRight === rightRadii.topRight &&
+    leftRadii.bottomRight === rightRadii.bottomRight &&
+    leftRadii.bottomLeft === rightRadii.bottomLeft
+  );
+}
 
 export const useBrowserSurfaceStore = create<BrowserSurfaceStoreState>()((set) => ({
   activityByTabId: {},
@@ -126,7 +156,7 @@ export const useBrowserSurfaceStore = create<BrowserSurfaceStoreState>()((set) =
       if (
         current &&
         current.visible === visible &&
-        current.cornerRadius === cornerRadius &&
+        cornerRadiusEquals(current.cornerRadius, cornerRadius) &&
         current.zIndex === zIndex &&
         rectEquals(current.rect, rect)
       ) {

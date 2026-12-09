@@ -2,10 +2,10 @@ import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@samuel/contract
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, fakeTimers, render } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { getLocalStorageItem, removeLocalStorageItem } from "../../hooks/useLocalStorage";
 import { TypographySection } from "./TypographySettings";
@@ -42,13 +42,15 @@ vi.mock(import("./settingsLayout"), async (original) => ({
   useSettingsSearchTargetId: () => state.searchTargetId,
 }));
 
-function setup(searchTargetId: string | null) {
+function setup(searchTargetId: string | null, settings = DEFAULT_UNIFIED_SETTINGS) {
+  const fontAccess = stubGlobal("queryLocalFonts", undefined);
   state.searchTargetId = searchTargetId;
-  state.settings = DEFAULT_UNIFIED_SETTINGS;
+  state.settings = settings;
   state.listeners.clear();
   removeLocalStorageItem(TYPOGRAPHY_ADVANCED_STORAGE_KEY);
   return {
     [Symbol.dispose]: () => {
+      fontAccess[Symbol.dispose]();
       state.settings = DEFAULT_UNIFIED_SETTINGS;
       state.listeners.clear();
       removeLocalStorageItem(TYPOGRAPHY_ADVANCED_STORAGE_KEY);
@@ -84,10 +86,55 @@ describe("TypographySection", () => {
     expect(getLocalStorageItem(TYPOGRAPHY_ADVANCED_STORAGE_KEY, Schema.Boolean)).toBe(true);
   });
 
-  it("keeps the typed font family when an IME Escape cancels a conversion", async () => {
+  it("pins System UI with its default badge and finds it without local font access", async () => {
     using _storage = setup(null);
     await using screen = await render(<TypographySection />);
-    const input = screen.getByRole("textbox", { name: "Interface font family" });
+    const trigger = screen.getByLabelText("Interface font family");
+    await expect.element(trigger).toHaveTextContent("System UI");
+
+    await trigger.click();
+    const defaultOption = page.getByRole("option", { name: /System UI/ });
+    await expect.element(defaultOption).toBeVisible();
+    await expect.element(defaultOption.getByText("default", { exact: true })).toBeVisible();
+    expect(page.getByRole("option").elements()[0]).toBe(defaultOption.element());
+
+    const search = page.getByRole("combobox", { name: "Search fonts…" });
+    await search.fill("system");
+    await expect.element(defaultOption).toBeVisible();
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect.element(search).not.toBeInTheDocument();
+    await expect.element(trigger).toHaveFocus();
+    expect(state.settings?.fontFamilySans).toBe("");
+  });
+
+  it("keeps a saved interface font and supports changing or resetting it without font access", async () => {
+    using _storage = setup(null, { ...DEFAULT_UNIFIED_SETTINGS, fontFamilySans: "serif" });
+    await using screen = await render(<TypographySection />);
+    const trigger = screen.getByLabelText("Interface font family");
+    await expect.element(trigger).toHaveTextContent("serif");
+
+    await trigger.click();
+    const search = page.getByRole("combobox", { name: "Search fonts…" });
+    await search.fill("system");
+    await page.getByRole("option", { name: /System UI/ }).click();
+    await expect.element(trigger).toHaveTextContent("System UI");
+    expect(state.settings?.fontFamilySans).toBe("");
+
+    await trigger.click();
+    await search.fill("  serif  ");
+    await page.getByRole("option", { name: "serif", exact: true }).click();
+    await expect.element(trigger).toHaveTextContent("serif");
+    expect(state.settings?.fontFamilySans).toBe("serif");
+
+    await screen.getByRole("button", { name: "Reset interface font to default" }).click();
+    await expect.element(trigger).toHaveTextContent("System UI");
+    expect(state.settings?.fontFamilySans).toBe("");
+  });
+
+  it("keeps the typed font family when an IME Escape cancels a conversion", async () => {
+    using _storage = setup("prompt-font");
+    await using screen = await render(<TypographySection />);
+    const input = screen.getByRole("textbox", { name: "Prompt font family" });
     await input.fill("Noto ゴシック");
 
     for (const composition of [
@@ -104,31 +151,31 @@ describe("TypographySection", () => {
     }
 
     await userEvent.keyboard("{Escape}");
-    await expect.element(input).toHaveValue(DEFAULT_UNIFIED_SETTINGS.fontFamilySans);
+    await expect.element(input).toHaveValue(DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer);
   });
 
   it("only intercepts Escape when discarding a draft", async () => {
-    using _storage = setup(null);
+    using _storage = setup("prompt-font");
     await using screen = await render(<TypographySection />);
     using _timers = fakeTimers();
-    const input = screen.getByRole("textbox", { name: "Interface font family" });
+    const input = screen.getByRole("textbox", { name: "Prompt font family" });
 
-    await expect.element(input).toHaveValue(DEFAULT_UNIFIED_SETTINGS.fontFamilySans);
+    await expect.element(input).toHaveValue(DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer);
     expect(await dispatchEscape(input)).toEqual({ defaultPrevented: false, propagated: true });
 
     await input.fill("Noto Sans");
     expect(await dispatchEscape(input)).toEqual({ defaultPrevented: true, propagated: false });
-    await expect.element(input).toHaveValue(DEFAULT_UNIFIED_SETTINGS.fontFamilySans);
+    await expect.element(input).toHaveValue(DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer);
 
     expect(await dispatchEscape(input)).toEqual({ defaultPrevented: false, propagated: true });
   });
 
   it("trims whitespace from font family input before saving", async () => {
-    using _storage = setup(null);
+    using _storage = setup("prompt-font");
     await using screen = await render(<TypographySection />);
     using _timers = fakeTimers();
-    const input = screen.getByRole("textbox", { name: "Interface font family" });
-    const resetButton = screen.getByRole("button", { name: "Reset interface font to default" });
+    const input = screen.getByRole("textbox", { name: "Prompt font family" });
+    const resetButton = screen.getByRole("button", { name: "Reset prompt font to default" });
 
     const initialSettings = state.settings;
     await input.fill("   ");
@@ -140,7 +187,7 @@ describe("TypographySection", () => {
     await input.fill("  monospace  ");
     await userEvent.keyboard("{Enter}");
     await expect.element(input).toHaveValue("monospace");
-    expect(state.settings?.fontFamilySans).toBe("monospace");
+    expect(state.settings?.fontFamilyComposer).toBe("monospace");
 
     // A debounced save of the trimmed value must not strip the space the user is typing.
     const savedSettings = state.settings;

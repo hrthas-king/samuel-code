@@ -130,6 +130,7 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
 }));
 
 import { scopeProjectRef } from "@samuel/client-runtime/environment";
+import { useCommandPaletteMount, useCommandPaletteStore } from "../../commandPaletteStore";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
@@ -274,14 +275,19 @@ async function mountSettings(search: SettingsScopeSearch) {
   );
   const route = createRootRoute({
     validateSearch: validateSettingsScopeSearch,
-    component: () => (
-      <SettingsScopeProvider
-        search={route.useSearch()}
-        onChange={(next) => void router.navigate({ to: "/settings/projects", search: () => next })}
-      >
-        <ProjectsSettings />
-      </SettingsScopeProvider>
-    ),
+    component: function ProjectsRouteFixture() {
+      useCommandPaletteMount();
+      return (
+        <SettingsScopeProvider
+          search={route.useSearch()}
+          onChange={(next) =>
+            void router.navigate({ to: "/settings/projects", search: () => next })
+          }
+        >
+          <ProjectsSettings />
+        </SettingsScopeProvider>
+      );
+    },
   });
   const router = createRouter({
     routeTree: route,
@@ -658,38 +664,79 @@ describe("project settings scope", () => {
     await expect.element(remoteOption()).toBeVisible();
   });
 
-  it("shows the machine-wide Actions while no project is selected", async () => {
+  it("shows one card for a shared project, with archived projects below it and global Actions", async () => {
     setup();
+    state.projects.push({
+      ...state.projects[0]!,
+      id: ProjectId.make("archived"),
+      title: "Retired repo",
+      workspaceRoot: "/work/retired",
+      repositoryIdentity: null,
+      archivedAt: "2026-01-02T00:00:00.000Z",
+    });
     await using _screen = await mountSettings({});
 
+    const sharedCard = page.getByRole("button", { name: "Manage Shared repo", exact: true });
+    await expect.element(sharedCard).toBeVisible();
+    await expect.element(sharedCard.getByText("2 checkouts")).toBeVisible();
+    await expect.element(sharedCard.getByText("primary", { exact: true })).toBeVisible();
+    await expect.element(sharedCard.getByText("remote", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("link", { name: /Import projects and their threads/ }))
+      .toHaveAttribute("href", "/welcome#projects:primary");
     await expect.element(page.getByTestId("project-actions")).toBeInTheDocument();
+
+    const archived = page.getByRole("button", { name: "Manage Retired repo", exact: true });
+    await expect.element(archived).not.toBeInTheDocument();
+    await userEvent.click(page.getByRole("button", { name: "Archived projects" }));
+    await expect.element(archived).toBeVisible();
   });
 
-  it("lists only the selected environment's projects and keeps it when one is opened", async () => {
+  it("drills into a project and returns to the overview within the selected environment", async () => {
     setup();
     const [primaryProject, remoteProject] = state.projects;
     state.projects = [
       primaryProject!,
+      remoteProject!,
       {
-        ...remoteProject!,
-        title: "Remote only",
+        ...primaryProject!,
+        id: ProjectId.make("primary-only"),
+        title: "Primary only",
+        workspaceRoot: "/work/primary-only",
         repositoryIdentity: null,
       },
     ];
-    await using screen = await mountSettings({ machine: primaryId });
+    await using screen = await mountSettings({ machine: remoteId });
 
-    await expect.element(page.getByRole("button", { name: /^Shared repo/ })).toBeVisible();
+    const card = page.getByRole("button", { name: "Manage Shared repo", exact: true });
+    await expect.element(card.getByText("/work/remote", { exact: true })).toBeVisible();
+    await expect.element(card.getByText("/work/primary", { exact: true })).not.toBeInTheDocument();
     await expect
-      .element(page.getByRole("button", { name: /^Remote only/ }))
+      .element(page.getByRole("button", { name: "Manage Primary only", exact: true }))
       .not.toBeInTheDocument();
 
-    await userEvent.click(page.getByRole("button", { name: /^Shared repo/ }));
-    await vi.waitFor(() =>
-      expect(screen.router.state.location.search).toEqual({
-        project: projectKey(),
-        machine: primaryId,
-      }),
-    );
+    await userEvent.click(card.getByText("Shared repo", { exact: true }));
+    await expect
+      .element(page.getByRole("textbox", { name: "Project name" }))
+      .toHaveValue("Shared repo");
+    expect(screen.router.state.location.search).toEqual({
+      project: projectKey(),
+      machine: remoteId,
+    });
+
+    await userEvent.click(page.getByRole("button", { name: "All projects", exact: true }));
+    await expect.element(card).toBeVisible();
+    expect(screen.router.state.location.search).toEqual({ machine: remoteId });
+  });
+
+  it("opens the existing add-project flow from an empty environment", async () => {
+    setup();
+    state.projects = state.projects.filter((project) => project.environmentId === primaryId);
+    await using _screen = await mountSettings({ machine: remoteId });
+
+    await expect.element(page.getByText("No projects yet", { exact: true })).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Add project", exact: true }));
+    expect(useCommandPaletteStore.getState().openIntent).toEqual({ kind: "add-project" });
   });
 
   it("offers only the selected project's checkout environments", async () => {

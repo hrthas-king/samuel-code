@@ -1,4 +1,4 @@
-import type { BrowserSurfaceRect } from "./browserSurfaceStore";
+import type { BrowserSurfaceCornerRadius, BrowserSurfaceRect } from "./browserSurfaceStore";
 
 export interface HostedBrowserWebviewSize {
   readonly width: number;
@@ -12,7 +12,7 @@ export interface HostedBrowserWebviewWrapperStyle {
   readonly height: number;
   readonly zIndex: number;
   readonly pointerEvents: "auto" | "none";
-  readonly borderRadius?: number;
+  readonly borderRadius?: number | string;
   readonly visibility?: "hidden" | "visible";
   readonly opacity?: number;
 }
@@ -21,11 +21,24 @@ const HIDDEN_BROWSER_WEBVIEW_OFFSET = -100_000;
 // Translucent themes show the parked guest through the app; 0 would let the compositor skip it and stall captures.
 const PARKED_BROWSER_WEBVIEW_OPACITY = 0.01;
 
+function resolveWrapperBorderRadius(
+  cornerRadius: BrowserSurfaceCornerRadius,
+): number | string | undefined {
+  if (typeof cornerRadius === "number") {
+    return cornerRadius > 0 ? cornerRadius : undefined;
+  }
+  const { topLeft, topRight, bottomRight, bottomLeft } = cornerRadius;
+  if (topLeft <= 0 && topRight <= 0 && bottomRight <= 0 && bottomLeft <= 0) {
+    return undefined;
+  }
+  return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
+}
+
 export function resolveHostedBrowserWebviewWrapperStyle(input: {
   readonly active: boolean;
   readonly renderingActive: boolean;
   readonly keepPaintableWhenInactive?: boolean;
-  readonly cornerRadius?: number;
+  readonly cornerRadius?: BrowserSurfaceCornerRadius;
   readonly zIndex?: number;
   readonly rect: BrowserSurfaceRect | null;
   readonly hiddenSize: HostedBrowserWebviewSize;
@@ -40,6 +53,7 @@ export function resolveHostedBrowserWebviewWrapperStyle(input: {
     zIndex = 30,
   } = input;
   if (active && rect) {
+    const borderRadius = resolveWrapperBorderRadius(cornerRadius);
     return {
       left: rect.x,
       top: rect.y,
@@ -47,7 +61,7 @@ export function resolveHostedBrowserWebviewWrapperStyle(input: {
       height: rect.height,
       zIndex,
       pointerEvents: "auto",
-      ...(cornerRadius > 0 ? { borderRadius: cornerRadius } : {}),
+      ...(borderRadius !== undefined ? { borderRadius } : {}),
     };
   }
 

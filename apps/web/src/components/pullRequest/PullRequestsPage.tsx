@@ -1243,10 +1243,12 @@ export function PullRequestsPage() {
       onToggleRightPanel={toggleRightPanel}
     />
   );
-  const openPanelControls = (
+  const renderOpenPanelControls = (outsidePaneBorder: boolean) => (
     <div
       className={cn(
         "absolute top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
+        outsidePaneBorder &&
+          "md:[[data-slot=sidebar][data-variant=inset]~[data-slot=sidebar-inset]_&]:mt-px",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-workspace-titlebar-controls
@@ -1481,7 +1483,7 @@ export function PullRequestsPage() {
             className="pointer-events-none absolute inset-y-0 left-full w-7 [-webkit-app-region:no-drag]"
           />
         ) : (
-          openPanelControls
+          renderOpenPanelControls(false)
         )
       ) : null,
     rightPanelOpen: rightPanelState.isOpen,
@@ -1613,8 +1615,8 @@ export function PullRequestsPage() {
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="relative flex min-h-0 flex-1">
-        {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
+      <div data-workspace-split-layout="" className="relative flex min-h-0 flex-1">
+        {pullRequestsSupported && rightPanelPresent ? renderOpenPanelControls(true) : null}
         <PullRequestsColumn {...columnProps} />
 
         {rightPanelPresent && renderedPullRequestSurface && panelEnvironmentId !== null ? (

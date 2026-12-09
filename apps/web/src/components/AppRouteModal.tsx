@@ -1,31 +1,29 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { T, useGT } from "gt-react";
-import { XIcon } from "lucide-react";
+import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import {
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
   type RefObject,
 } from "react";
 
 import { getCommandPaletteOpener } from "../commandPaletteStore";
+import { isElectron } from "../env";
+import { cn, isMacPlatform } from "../lib/utils";
 import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
 import { Button } from "./ui/button";
-import { DialogBackdrop } from "./ui/dialog";
 import { closeOpenPopups } from "./ui/open-popups";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-/**
- * Large modal for the Settings and Usage routes. Esc, the close button, or a press on the
- * backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
- * `[data-app-modal]`, because these pages own their shortcuts.
- */
+/** Keyboard guards that skip dialogs exempt `[data-app-modal]` for Settings and Usage shortcuts. */
 export function AppRouteModal({
   label,
   actionsRef,
@@ -37,8 +35,6 @@ export function AppRouteModal({
 }) {
   const closeAppModal = useCloseAppModal();
   const [open, setOpen] = useState(true);
-  // Text selection that ends on the backdrop is not a dismissal.
-  const backdropPressRef = useRef(false);
   const closeReasonRef = useRef<DialogPrimitive.Root.ChangeEventReason | null>(null);
   // Focus the surface, not its first control: no stray focus ring, no phone keyboard.
   // On close, return focus to the opener only after a keyboard close (Esc, or a shortcut that
@@ -49,10 +45,12 @@ export function AppRouteModal({
       getCommandPaletteOpener() ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null),
   );
-  // Clear the native window controls (macOS traffic lights, the Windows and Linux caption
-  // buttons). Below sm the modal fills the window and leaves that strip empty; up to lg its
-  // 1.5rem inset is shorter than the strip.
   const nativeTitlebarHeight = useNativeTitlebarHeight();
+  // The preload's 90-point inset converts native points to CSS pixels under macOS zoom.
+  const titlebarHeight =
+    isElectron && isMacPlatform(navigator.platform)
+      ? `max(${nativeTitlebarHeight}px, calc(var(--desktop-window-controls-inset, 90px) * ${nativeTitlebarHeight} / 90))`
+      : `${nativeTitlebarHeight}px`;
   const router = useRouter();
   // oxlint-disable-next-line samuel/no-unreasoned-state-sync -- popups opened before a keyboard shortcut opened the modal would stay drawn above it
   useEffect(closeOpenPopups, []);
@@ -76,12 +74,17 @@ export function AppRouteModal({
     <DialogPrimitive.Root
       open={open}
       actionsRef={actionsRef}
-      // Portaled layers outside this tree (toasts, Clerk, confirm dialogs) are not backdrop presses.
       disablePointerDismissal
       onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
         // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes.
-        if (eventDetails.reason === "escape-key" && eventDetails.event.repeat) {
+        // WebKit can report an IME Escape as keyCode 229 with isComposing cleared.
+        if (
+          eventDetails.reason === "escape-key" &&
+          (eventDetails.event.repeat ||
+            eventDetails.event.isComposing ||
+            eventDetails.event.keyCode === 229)
+        ) {
           return eventDetails.cancel();
         }
         // Esc from a layer outside Base UI (Clerk's modals) is that layer's to handle.
@@ -105,64 +108,45 @@ export function AppRouteModal({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogBackdrop />
-        <DialogPrimitive.Viewport
+        <DialogPrimitive.Popup
+          ref={popupRef}
+          initialFocus={popupRef}
+          finalFocus={(closeType) => {
+            const keyboardClose =
+              closeType === "keyboard" || closeReasonRef.current === "imperative-action";
+            if (!keyboardClose) return false;
+            if (!opener?.isConnected || opener === document.body) {
+              // Dismissing a popup on open can remove its focused control.
+              requestWorkspaceContentFocus();
+              return false;
+            }
+            if (!opener.closest("[inert]")) return opener;
+            // The thread behind the modal stays inert until the route closes, so its area
+            // takes focus once it is usable again.
+            const area = opener.closest<HTMLElement>("[data-workspace-area]");
+            if (area?.dataset.workspaceArea)
+              requestWorkspaceFocus({ area: area.dataset.workspaceArea });
+            return false;
+          }}
+          aria-label={label}
+          data-slot="dialog-popup"
+          data-app-modal=""
           style={
             {
-              "--app-modal-titlebar-height": `${nativeTitlebarHeight}px`,
-              "--app-modal-top-inset": `max(env(safe-area-inset-top), ${nativeTitlebarHeight}px)`,
-              "--app-modal-sm-top": `max(1.5rem, ${nativeTitlebarHeight}px)`,
+              "--app-modal-titlebar-height": titlebarHeight,
+              "--app-modal-top-inset":
+                "max(env(safe-area-inset-top), var(--app-modal-titlebar-height))",
             } as CSSProperties
           }
-          // Electron hit-tests drag regions under the backdrop regardless of z-index; without
-          // this, presses above the modal move the window instead of dismissing it.
-          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] sm:p-6 sm:pt-(--app-modal-sm-top) lg:p-10"
-          onPointerDown={(event) => {
-            backdropPressRef.current = event.target === event.currentTarget;
-          }}
-          // A press released inside the popup still clicks the viewport, their common ancestor.
-          onPointerUp={(event) => {
-            if (event.target !== event.currentTarget) backdropPressRef.current = false;
-          }}
-          onClick={(event) => {
-            if (backdropPressRef.current && event.target === event.currentTarget) setOpen(false);
-            backdropPressRef.current = false;
-          }}
+          className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-sidebar pb-safe pl-safe pr-safe pt-(--app-modal-top-inset) text-foreground outline-none transition-opacity duration-150 ease-out [-webkit-app-region:no-drag] motion-reduce:transition-none data-ending-style:opacity-0 data-starting-style:opacity-0"
         >
-          <DialogPrimitive.Popup
-            ref={popupRef}
-            initialFocus={popupRef}
-            finalFocus={(closeType) => {
-              const keyboardClose =
-                closeType === "keyboard" || closeReasonRef.current === "imperative-action";
-              if (!keyboardClose) return false;
-              if (!opener?.isConnected || opener === document.body) {
-                // Dismissing a popup on open can remove its focused control.
-                requestWorkspaceContentFocus();
-                return false;
-              }
-              if (!opener.closest("[inert]")) return opener;
-              // The thread behind the modal stays inert until the route closes, so its area
-              // takes focus once it is usable again.
-              const area = opener.closest<HTMLElement>("[data-workspace-area]");
-              if (area?.dataset.workspaceArea)
-                requestWorkspaceFocus({ area: area.dataset.workspaceArea });
-              return false;
-            }}
-            aria-label={label}
-            data-slot="dialog-popup"
-            data-app-modal=""
-            className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40"
-          >
-            {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
-            <div
-              aria-hidden
-              className="absolute inset-x-0 top-0 hidden h-(--app-modal-titlebar-height) [-webkit-app-region:drag] max-sm:block"
-            />
-            {children}
-            <GlobalVoiceInputIndicator />
-          </DialogPrimitive.Popup>
-        </DialogPrimitive.Viewport>
+          <div
+            aria-hidden
+            className="drag-region absolute inset-x-0 top-0 h-(--app-modal-titlebar-height)"
+          />
+          {children}
+          <GlobalVoiceInputIndicator />
+        </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
@@ -171,6 +155,30 @@ export function AppRouteModal({
 function blurFocusedWithin(container: HTMLElement | null) {
   const focused = document.activeElement;
   if (focused instanceof HTMLElement && container?.contains(focused)) focused.blur();
+}
+
+export function AppRouteModalPane({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="app-route-modal-pane"
+      className={cn(
+        "surface-grain flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:mt-(--pane-top-inset) md:me-(--pane-inset) md:mb-(--pane-inset) md:rounded-(--pane-radius) md:border md:border-border/75 md:shadow-(--shadow-pane)",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function AppRouteModalBackButton() {
+  return (
+    <DialogPrimitive.Close render={<Button size="sm" variant="ghost" />}>
+      <ArrowLeftIcon aria-hidden className="rtl:rotate-180" />
+      <span className="max-md:sr-only">
+        <T>Back</T>
+      </span>
+    </DialogPrimitive.Close>
+  );
 }
 
 export function AppRouteModalClose() {

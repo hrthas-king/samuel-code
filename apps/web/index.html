@@ -6,14 +6,12 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#eef1f5" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#ffffff";
-        const DARK_BACKGROUND = "#000000";
         const CUSTOM_THEMES_STORAGE_KEY = "samuel:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "samuel:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "samuel:theme-follow-system";
@@ -22,13 +20,15 @@
         const SPLASH_COLORS = {
           light: {
             background: "#ffffff",
-            foreground: "#262626",
-            accent: "#4f46e5",
+            foreground: "#181c24",
+            accent: "#2563eb",
+            chrome: "#eef1f5",
           },
           dark: {
-            background: "#000000",
-            foreground: "#f5f5f5",
-            accent: "#818cf8",
+            background: "#13161e",
+            foreground: "#eef1f6",
+            accent: "#346bf1",
+            chrome: "#0b0d12",
           },
         };
         // These are the runtime defaults used to complete a custom palette
@@ -122,6 +122,38 @@
               chrome: "oklch(0.225975 0.031062 293.741)",
             },
           },
+          obsidian: {
+            dark: {
+              background: "#09090b",
+              foreground: "#f3f3f5",
+              accent: "#b4c7f6",
+              chrome: "#0e0e11",
+            },
+          },
+          "warm-charcoal": {
+            dark: {
+              background: "#10100f",
+              foreground: "#f3f1ea",
+              accent: "#d5be91",
+              chrome: "#151513",
+            },
+          },
+          "daylight-crystal": {
+            light: {
+              background: "#edf2f7",
+              foreground: "#172434",
+              accent: "#2c5186",
+              chrome: "#e6ecf4",
+            },
+          },
+          "warm-alabaster": {
+            light: {
+              background: "#eee9df",
+              foreground: "#2a251e",
+              accent: "#6a4c2f",
+              chrome: "#e7e1d5",
+            },
+          },
         };
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
@@ -133,20 +165,21 @@
           "system",
           "light",
           "dark",
-          "t3-chat",
-          "grove",
-          "ocean",
-          "ember",
-          "iris",
+          ...Object.keys(BUILT_IN_THEME_PALETTES),
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",
           "t3-ember",
           "t3-iris",
         ];
-        const setThemeColor = (color) => {
+        const paintSplash = (palette) => {
+          const { style } = document.documentElement;
+          style.backgroundColor = palette.chrome;
+          for (const [name, value] of Object.entries(palette)) {
+            style.setProperty(`--boot-${name}`, value);
+          }
           for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-            meta.setAttribute("content", color);
+            meta.setAttribute("content", palette.chrome);
           }
         };
 
@@ -248,7 +281,7 @@
             themeModes !== null;
           const theme = isKnownTheme && storedTheme ? storedTheme : "system";
           const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const baseAppearance = customTheme?.appearance ?? builtInModes?.[0] ?? "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
             THEME_APPEARANCE_MODE_STORAGE_KEY,
@@ -343,6 +376,9 @@
                 accent: isThemeColor(customColors.accent)
                   ? customColors.accent
                   : (customDefaults?.accent ?? fallbackSplash.accent),
+                chrome: isThemeColor(customColors.chrome)
+                  ? customColors.chrome
+                  : (customDefaults?.chrome ?? fallbackSplash.chrome),
               }
             : null;
           if (effectiveIsThemed) {
@@ -361,23 +397,7 @@
             delete document.documentElement.dataset.themeSelected;
           }
           document.documentElement.classList.toggle("dark", isDark);
-          const chromeColor = customColors
-            ? isThemeColor(customColors.chrome)
-              ? customColors.chrome
-              : (customDefaults?.chrome ?? fallbackSplash.background)
-            : builtInSplash
-              ? builtInSplash.chrome
-              : isDark
-                ? DARK_BACKGROUND
-                : LIGHT_BACKGROUND;
-          document.documentElement.style.backgroundColor = chromeColor;
-          if (hasSelection) {
-            const splashColors = customSplash ?? builtInSplash ?? fallbackSplash;
-            for (const [name, value] of Object.entries(splashColors)) {
-              document.documentElement.style.setProperty(`--boot-${name}`, value);
-            }
-          }
-          setThemeColor(chromeColor);
+          paintSplash(customSplash ?? builtInSplash ?? fallbackSplash);
         } catch {
           let prefersDark = true;
           try {
@@ -386,9 +406,7 @@
           delete document.documentElement.dataset.themeId;
           delete document.documentElement.dataset.themeSelected;
           document.documentElement.classList.toggle("dark", prefersDark);
-          const fallbackColor = prefersDark ? DARK_BACKGROUND : LIGHT_BACKGROUND;
-          document.documentElement.style.backgroundColor = fallbackColor;
-          setThemeColor(fallbackColor);
+          paintSplash(prefersDark ? SPLASH_COLORS.dark : SPLASH_COLORS.light);
         }
       })();
     </script>
@@ -402,15 +420,10 @@
       }
 
       body {
-        background: #ffffff;
-        color: #262626;
+        background: var(--app-chrome-background, var(--boot-chrome, #eef1f5));
+        color: var(--contrast-foreground, var(--boot-foreground, #181c24));
         font-family:
-          -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
-      }
-
-      html.dark body {
-        background: #000000;
-        color: #f5f5f5;
+          system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter Variable", sans-serif;
       }
 
       #boot-shell {
@@ -420,13 +433,8 @@
         min-height: 100%;
         align-items: center;
         justify-content: center;
-        background: inherit;
-        color: inherit;
-      }
-
-      html[data-theme-selected="true"] #boot-shell {
-        background: var(--boot-background);
-        color: var(--boot-foreground);
+        background: var(--boot-background, #ffffff);
+        color: var(--boot-foreground, #181c24);
       }
 
       #boot-shell-card {
@@ -462,8 +470,8 @@
       }
 
       #boot-error {
-        --boot-error-fg: #262626;
-        --boot-error-bg: #ffffff;
+        --boot-error-fg: var(--boot-foreground, #181c24);
+        --boot-error-bg: var(--boot-background, #ffffff);
         --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
         display: flex;
         flex-direction: column;
@@ -473,16 +481,6 @@
         padding: clamp(24px, 22vh, 220px) 0 24px;
         font-size: 13px;
         line-height: 20px;
-      }
-
-      html.dark #boot-error {
-        --boot-error-fg: #f5f5f5;
-        --boot-error-bg: #000000;
-      }
-
-      html[data-theme-selected="true"] #boot-error {
-        --boot-error-fg: var(--boot-foreground);
-        --boot-error-bg: var(--boot-background);
       }
 
       #boot-error h1 {

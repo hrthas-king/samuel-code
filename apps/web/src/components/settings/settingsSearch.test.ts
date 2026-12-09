@@ -343,6 +343,20 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds the workspace sidebar grouping setting in Threads by its new and legacy names", () => {
+    for (const query of ["Group threads by workspace", "flat inbox", "boring sidebar"]) {
+      expect(searchSettings(query)[0]).toMatchObject({
+        id: "boring-sidebar",
+        to: "/settings/threads",
+      });
+    }
+    expect(searchSettings("Two-line folder rows")[0]).toMatchObject({
+      id: "boring-sidebar-multiline",
+      targetId: "boring-sidebar",
+      to: "/settings/threads",
+    });
+  });
+
   it("keeps catalog result ids unique", () => {
     const ids = SETTINGS_SEARCH_ITEMS.map((item) => item.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -499,6 +513,11 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/storage", "")).toBe("/settings/maintenance");
     expect(movedSettingsPath("/settings/integrations", "devices")).toBe("/settings/devices");
     expect(movedSettingsPath("/settings/beta", "")).toBe("/settings/labs");
+    expect(movedSettingsPath("/settings/labs", "boring-sidebar")).toBe("/settings/threads");
+    expect(movedSettingsPath("/settings/labs", "boring-sidebar-multiline")).toBe(
+      "/settings/threads",
+    );
+    expect(movedSettingsPath("/settings/beta", "boring-sidebar")).toBe("/settings/threads");
   });
 
   it("leaves current pages alone", () => {
@@ -506,5 +525,7 @@ describe("movedSettingsPath", () => {
     expect(movedSettingsPath("/settings/projects", "project-defaults")).toBeNull();
     expect(movedSettingsPath("/settings/connections", "remote-environments")).toBeNull();
     expect(movedSettingsPath("/settings/appearance", "theme")).toBeNull();
+    expect(movedSettingsPath("/settings/labs", "guest-links")).toBeNull();
+    expect(movedSettingsPath("/settings/labs", "")).toBeNull();
   });
 });

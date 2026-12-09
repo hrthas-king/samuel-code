@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -756,4 +757,203 @@ it("opens the mobile sheet without a transition while panel animations are off",
   const popup = document.querySelector<HTMLElement>('[data-mobile="true"][data-sidebar="sidebar"]');
   expect(popup).not.toBeNull();
   expect(getComputedStyle(popup!).transitionDuration).toBe("0s");
+});
+
+describe("floating inset shell", () => {
+  it("floats SidebarInset on desktop, survives h-dvh callers, and shifts synchronously during offcanvas drags", async () => {
+    await page.viewport(1280, 800);
+    await using screen = await render(
+      <div data-panel-animations="true">
+        <SidebarProvider
+          className="h-dvh! min-h-0!"
+          style={
+            {
+              "--sidebar-width": "240px",
+              "--panel-animation-duration": "200ms",
+            } as CSSProperties
+          }
+        >
+          <Sidebar
+            variant="inset"
+            collapsible="offcanvas"
+            resizable={{
+              collapseOnResize: true,
+              minWidth: 200,
+              maxWidth: 400,
+            }}
+          >
+            <span>Navigation</span>
+            <SidebarRail />
+          </Sidebar>
+          <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+            <WorkspacePageHeader>
+              <span data-testid="floating-inset-title">Thread</span>
+            </WorkspacePageHeader>
+          </SidebarInset>
+        </SidebarProvider>
+      </div>,
+      { router: false /* no routes involved */ },
+    );
+
+    const wrapper = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!;
+    const inset = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inset"]')!;
+    const rail = screen.getByRole("button", { name: "Resize Sidebar" }).element();
+
+    expect(getComputedStyle(wrapper).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(getComputedStyle(inset).transitionDuration).toBe("0.2s");
+
+    const expandedRect = inset.getBoundingClientRect();
+    expect(expandedRect.top).toBe(4);
+    expect(expandedRect.left).toBe(240);
+    expect(Math.round(window.innerHeight - expandedRect.bottom)).toBe(8);
+    expect(Math.round(window.innerWidth - expandedRect.right)).toBe(8);
+    expect(getComputedStyle(inset).borderTopLeftRadius).toBe("16px");
+    expect(getComputedStyle(inset).borderTopWidth).toBe("1px");
+
+    const railRect = rail.getBoundingClientRect();
+    const pointer = {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      button: 0,
+      clientY: railRect.top + 10,
+    };
+    rail.dispatchEvent(new PointerEvent("pointerdown", { ...pointer, clientX: railRect.left }));
+    rail.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: 20 }));
+    await vi.waitFor(() => {
+      expect(wrapper.dataset.sidebarDragState).toBe("collapsed");
+      expect(inset.getBoundingClientRect().left).toBe(8);
+    });
+    expect(getComputedStyle(inset).transitionDuration).toBe("0s");
+
+    rail.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 20 }));
+    await vi.waitFor(() => {
+      expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed");
+    });
+
+    const collapsedRect = inset.getBoundingClientRect();
+    expect(collapsedRect.top).toBe(4);
+    expect(collapsedRect.left).toBe(8);
+    expect(Math.round(window.innerHeight - collapsedRect.bottom)).toBe(8);
+    expect(Math.round(window.innerWidth - collapsedRect.right)).toBe(8);
+
+    const restoreHandle = screen.container.querySelector<HTMLElement>(
+      '[data-slot="sidebar-restore-handle"]',
+    )!;
+    const restoreRect = restoreHandle.getBoundingClientRect();
+    const restorePointer = {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      button: 0,
+      pointerType: "mouse",
+      clientY: restoreRect.top + 10,
+    };
+    restoreHandle.dispatchEvent(
+      new PointerEvent("pointerdown", { ...restorePointer, clientX: restoreRect.left }),
+    );
+    restoreHandle.dispatchEvent(
+      new PointerEvent("pointermove", { ...restorePointer, clientX: 220 }),
+    );
+    await vi.waitFor(() => {
+      expect(wrapper.dataset.sidebarDragState).toBe("expanded");
+      expect(inset.getBoundingClientRect().left).toBeGreaterThan(8);
+    });
+    restoreHandle.dispatchEvent(new PointerEvent("pointerup", { ...restorePointer, clientX: 220 }));
+  });
+
+  it("preserves the 80px collapsed icon rail without inset bloat and keeps zoomed titlebar clear", async () => {
+    await page.viewport(1280, 800);
+    await using screen = await render(
+      <SidebarProvider
+        defaultOpen={false}
+        className="h-dvh! min-h-0!"
+        style={
+          {
+            "--sidebar-width-icon": "5rem",
+            "--desktop-window-controls-inset": "180px",
+            "--workspace-controls-left": "var(--desktop-window-controls-inset)",
+          } as CSSProperties
+        }
+      >
+        <Sidebar variant="inset" collapsible="icon">
+          <span>Bot Rail</span>
+        </Sidebar>
+        <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+          <WorkspacePageHeader electron>
+            <span data-testid="icon-inset-title">Bots</span>
+          </WorkspacePageHeader>
+        </SidebarInset>
+      </SidebarProvider>,
+      { router: false /* no routes involved */ },
+    );
+
+    const gap = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-gap"]')!;
+    const container = screen.container.querySelector<HTMLElement>(
+      '[data-slot="sidebar-container"]',
+    )!;
+    const inset = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inset"]')!;
+    const header = inset.querySelector<HTMLElement>("header")!;
+    const title = screen.getByTestId("icon-inset-title").element();
+
+    expect(gap.getBoundingClientRect().width).toBe(80);
+    expect(container.getBoundingClientRect().width).toBe(80);
+    expect(inset.getBoundingClientRect().left).toBe(80);
+    expect(inset.getBoundingClientRect().top).toBe(4);
+    expect(Math.round(window.innerWidth - inset.getBoundingClientRect().right)).toBe(8);
+    const headerRect = header.getBoundingClientRect();
+    expect(Math.round(headerRect.top)).toBe(5);
+    expect(Math.round(headerRect.height)).toBe(42);
+    expect(headerRect.top + headerRect.height / 2).toBe(26);
+    expect(title.getBoundingClientRect().left).toBeGreaterThanOrEqual(220);
+  });
+
+  it("centers the inner header at 20px inside .wco with zero top pane inset", async () => {
+    await page.viewport(1280, 800);
+    await using screen = await render(
+      <div className="wco" style={{ "--workspace-topbar-base-height": "40px" } as CSSProperties}>
+        <SidebarProvider className="h-dvh! min-h-0!">
+          <Sidebar variant="inset" collapsible="offcanvas">
+            <span>Navigation</span>
+          </Sidebar>
+          <SidebarInset className="h-dvh min-h-0 overflow-hidden">
+            <WorkspacePageHeader electron>
+              <span data-testid="wco-inset-title">Thread</span>
+            </WorkspacePageHeader>
+          </SidebarInset>
+        </SidebarProvider>
+      </div>,
+      { router: false /* no routes involved */ },
+    );
+
+    const inset = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inset"]')!;
+    const headerRect = inset.querySelector<HTMLElement>("header")!.getBoundingClientRect();
+    expect(inset.getBoundingClientRect().top).toBe(0);
+    expect(Math.round(headerRect.top)).toBe(1);
+    expect(Math.round(headerRect.height)).toBe(38);
+    expect(headerRect.top + headerRect.height / 2).toBe(20);
+  });
+
+  it("stays edge-to-edge full height on mobile viewports", async () => {
+    await page.viewport(390, 844);
+    await using screen = await render(
+      <SidebarProvider defaultOpen={false}>
+        <Sidebar variant="inset" collapsible="offcanvas">
+          <span>Mobile Drawer</span>
+        </Sidebar>
+        <SidebarInset className="h-svh min-h-0 overflow-hidden md:h-dvh">
+          <div>Mobile Canvas</div>
+        </SidebarInset>
+      </SidebarProvider>,
+      { router: false /* no routes involved */ },
+    );
+
+    const inset = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inset"]')!;
+    const rect = inset.getBoundingClientRect();
+    expect(rect.left).toBe(0);
+    expect(rect.top).toBe(0);
+    expect(rect.width).toBe(390);
+    expect(rect.height).toBe(844);
+    expect(getComputedStyle(inset).borderTopLeftRadius).toBe("0px");
+  });
 });
